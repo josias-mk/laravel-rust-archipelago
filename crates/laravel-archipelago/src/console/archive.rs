@@ -1,6 +1,5 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use laravel::config::Section;
 use laravel::console::{Console, command};
@@ -128,14 +127,11 @@ pub async fn stream_replay(
     /// Only the events with this name, as in `name=iam.user.registered`.
     #[arg(long = "where")]
     condition: Option<String>,
-    archipelago: Section<Archipelago>,
     console: &mut Console,
 ) -> laravel::Result<u8> {
     let stream = stream.unwrap_or_else(|| "default".to_owned());
     let filter = Filter::new(since.as_deref(), until.as_deref(), condition.as_deref(), None)?;
     let transport = handling::transport(&stream).await?;
-    let service = archipelago.name.as_str();
-    let kept_for = Duration::from(archipelago.consumer_handle_once_time);
     let (mut replayed, mut failed) = (0, 0);
 
     let mut events = slice(&transport, &stream, &filter, false);
@@ -144,15 +140,7 @@ pub async fn stream_replay(
             continue;
         };
         for handler in handling::handlers(&envelope) {
-            let options = handler.options(&envelope);
-            // a handler marked handle_once skips what it already did
-            if options.handle_once && transport.was_handled(service, &envelope, handler.name()).await? {
-                continue;
-            }
             match handler.run(&envelope).await {
-                Ok(()) if options.handle_once => {
-                    transport.record_handled(service, &envelope, handler.name(), kept_for).await?;
-                }
                 Ok(()) => {}
                 Err(error) => {
                     failed += 1;

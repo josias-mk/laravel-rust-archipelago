@@ -8,7 +8,7 @@ name = "app"
 
 [dependencies]
 laravel-rust = { version = "0.1", default-features = false, features = ["database-postgres", "database-sqlite", "redis"] }
-laravel-archipelago = { version = "0.3", features = ["database"] }
+laravel-archipelago = { version = "0.3", features = ["database", "distributed-cache"] }
 laravel-archipelago-rpc-http = "0.3"
 laravel-archipelago-stream-transport-redis = "0.3"
 laravel-archipelago-stream-publisher-outbox = "0.3"

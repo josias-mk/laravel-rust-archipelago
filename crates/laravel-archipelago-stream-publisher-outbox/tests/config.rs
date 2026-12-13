@@ -34,7 +34,7 @@ fn an_unset_variable_takes_the_documented_default() {
     assert_eq!(outbox.backoff_times, Backoff::default());
     assert_eq!(Duration::from(outbox.timeout), Duration::from_secs(30));
     assert_eq!(outbox.relay_driver, RelayDriver::Database);
-    assert_eq!(outbox.relay_redis_url, None);
+    assert_eq!(outbox.relay_redis_connection, "default");
 }
 
 #[tokio::test]
@@ -63,11 +63,18 @@ fn iam_does_not_start_with_an_unknown_place_for_its_relays() {
 }
 
 #[tokio::test]
-async fn iam_does_not_note_its_relays_in_redis_without_the_address() {
-    let error = boot_error([("EVENT_STREAM_PUBLISHER_OUTBOX_RELAY_DRIVER", "redis")]).await;
+async fn iam_does_not_note_its_relays_on_an_undeclared_redis_connection() {
+    let error = boot_error([
+        ("EVENT_STREAM_PUBLISHER_OUTBOX_RELAY_DRIVER", "redis"),
+        ("EVENT_STREAM_PUBLISHER_OUTBOX_RELAY_REDIS_CONNECTION", "shared"),
+    ])
+    .await;
 
     assert!(
-        error.contains("EVENT_STREAM_PUBLISHER_OUTBOX_RELAY_REDIS_URL isn't set"),
+        error.contains(
+            "EVENT_STREAM_PUBLISHER_OUTBOX_RELAY_REDIS_CONNECTION is `shared`, which isn't a Redis connection of \
+             config.redis"
+        ),
         "{error}"
     );
 }

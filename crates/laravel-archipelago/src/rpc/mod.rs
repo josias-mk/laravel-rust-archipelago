@@ -26,6 +26,8 @@ pub use self::drivers::{AnyRpcTransport, __RpcTransport, __rpc_transport};
 #[doc(hidden)]
 pub use self::interceptors::__interceptor;
 
+pub(crate) const CALL_ID_HEADER: &str = "call-id";
+
 pub trait Message: Serialize + DeserializeOwned + Validate + Send + Sync + 'static {
     type Answer: Serialize + DeserializeOwned + Send + Sync + 'static;
 
@@ -59,8 +61,4 @@ pub trait RpcTransport: Send + Sync + 'static {
 
 pub fn send<M: Message>(message: M) -> PendingCall<M> {
     PendingCall::new(message)
-}
-
-pub async fn forget(key: &str) -> laravel::Result<()> {
-    laravel::resolve::<calls::Calls>().await?.forget(key).await
 }

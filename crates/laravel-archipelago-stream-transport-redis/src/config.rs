@@ -3,9 +3,8 @@ use laravel::config::Section;
 // what only the Redis transport has; how it reads comes from the core, through the `Reader`
 #[derive(Debug, Clone, Section)]
 pub struct RedisStream {
-    // the Redis every service sees; a service that reads or sends on this transport must set it
-    #[env("EVENT_STREAM_TRANSPORT_REDIS_URL")]
-    pub url: Option<String>,
+    #[env("EVENT_STREAM_TRANSPORT_REDIS_CONNECTION", default = "default")]
+    pub connection: String,
     #[env("EVENT_STREAM_TRANSPORT_REDIS_PREFIX", default = "stream")]
     pub prefix: String,
     // how many entries each read of a slice asks Redis for: `stream:replay`, `stream:export`, `stream:skip`
@@ -14,9 +13,6 @@ pub struct RedisStream {
 }
 
 impl RedisStream {
-    // the name of the Redis connection that EVENT_STREAM_TRANSPORT_REDIS_URL opens
-    pub const CONNECTION: &'static str = "archipelago-stream";
-
     // the stream itself: `{prefix}:{stream}`
     pub fn key(&self, stream: &str) -> String {
         format!("{}:{stream}", self.prefix)

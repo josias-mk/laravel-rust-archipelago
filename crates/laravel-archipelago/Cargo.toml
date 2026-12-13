@@ -16,10 +16,12 @@ name = "archipelago"
 [features]
 # the copies of another service's rows; needs a database driver of Laravel Rust in the application
 database = ["laravel-rust/database"]
+# the `distributed` cache store, whose keys every service shares, on Redis
+distributed-cache = ["laravel-rust/redis"]
 
 [dependencies]
 laravel-archipelago-macros.workspace = true
-laravel-rust = { workspace = true, features = ["redis"] }
+laravel-rust.workspace = true
 futures-util.workspace = true
 inventory.workspace = true
 serde.workspace = true
@@ -34,7 +36,7 @@ tracing = "0.1"
 tracing-opentelemetry = { version = "0.34", default-features = false }
 
 [dev-dependencies]
-laravel-archipelago = { path = ".", features = ["database"] }
+laravel-archipelago = { path = ".", features = ["database", "distributed-cache"] }
 laravel-rust = { workspace = true, features = ["database-sqlite", "database-postgres", "database-mysql", "redis", "opentelemetry"] }
 opentelemetry_sdk = { version = "0.33", default-features = false, features = ["trace", "testing"] }
 tracing = "0.1"

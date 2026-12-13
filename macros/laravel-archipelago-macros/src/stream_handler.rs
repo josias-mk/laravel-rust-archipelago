@@ -2,35 +2,43 @@ use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 use syn::parse::{Parse, ParseStream};
 use syn::punctuated::Punctuated;
-use syn::{Expr, FnArg, ItemFn, Meta, Token, Type};
+use syn::{Expr, ExprLit, FnArg, ItemFn, Lit, LitStr, Meta, Token, Type};
 
 const USAGE: &str = "`#[stream_handler]` goes on an async function that takes the event, then \
      `Inject<T>` services or `Section<T>` config sections, and returns `laravel::Result<()>`, as in \
      `async fn record_signup(event: UserRegistered)`";
 
-const OPTIONS: &str = "unknown stream_handler option: expected `tries = 3`, `backoff = [10.seconds(), 1.minutes()]`, \
-     `on_failure = block`, `skip` or `defer`, `handle_once`, or `interceptors = [...]`";
+const OPTIONS: &str = "unknown stream_handler option: expected `name = \"...\"`, `tries = 3`, \
+     `backoff = [10.seconds(), 1.minutes()]`, `on_failure = block`, `skip` or `defer`, or `interceptors = [...]`";
 
 pub(crate) struct Args {
+    name: Option<LitStr>,
     tries: Option<Expr>,
     backoff: Option<Vec<Expr>>,
     on_failure: Option<TokenStream>,
-    handle_once: bool,
     interceptors: Vec<Expr>,
 }
 
 impl Parse for Args {
     fn parse(input: ParseStream) -> syn::Result<Self> {
         let mut args = Self {
+            name: None,
             tries: None,
             backoff: None,
             on_failure: None,
-            handle_once: false,
             interceptors: Vec::new(),
         };
         for option in Punctuated::<Meta, Token![,]>::parse_terminated(input)? {
             match option {
-                Meta::Path(path) if path.is_ident("handle_once") => args.handle_once = true,
+                Meta::NameValue(option) if option.path.is_ident("name") => match option.value {
+                    Expr::Lit(ExprLit { lit: Lit::Str(name), .. }) => args.name = Some(name),
+                    value => {
+                        return Err(syn::Error::new_spanned(
+                            value,
+                            "`name` takes a string, as in `name = \"notifications.send_welcome\"`",
+                        ));
+                    }
+                },
                 Meta::NameValue(option) if option.path.is_ident("interceptors") => match option.value {
                     Expr::Array(list) => args.interceptors.extend(list.elems),
                     value => {
@@ -101,8 +109,11 @@ pub(crate) fn expand(args: Args, function: ItemFn) -> syn::Result<TokenStream> {
         Some(rule) => quote!(::core::option::Option::Some(::archipelago::stream::OnHandleFailure::#rule)),
         None => quote!(::core::option::Option::None),
     };
-    let handle_once = args.handle_once;
     let interceptors = &args.interceptors;
+    let registered = match &args.name {
+        Some(given) => quote!(#given),
+        None => quote!(::core::concat!(::core::module_path!(), "::", ::core::stringify!(#name))),
+    };
 
     Ok(quote! {
         #function
@@ -112,7 +123,7 @@ pub(crate) fn expand(args: Args, function: ItemFn) -> syn::Result<TokenStream> {
                 crate_name: ::core::env!("CARGO_CRATE_NAME"),
                 event: <#event as ::archipelago::stream::Event>::NAME,
                 version: <#event as ::archipelago::stream::Event>::VERSION,
-                function: || ::std::any::type_name_of_val(&#name),
+                function: || #registered,
                 options: || {
                     #[allow(unused_imports)]
                     use ::archipelago::__private::ToSpan as _;
@@ -121,7 +132,6 @@ pub(crate) fn expand(args: Args, function: ItemFn) -> syn::Result<TokenStream> {
                         tries: #tries,
                         backoff: #backoff,
                         on_failure: #on_failure,
-                        handle_once: #handle_once,
                     }
                 },
                 interceptors: || ::std::vec![

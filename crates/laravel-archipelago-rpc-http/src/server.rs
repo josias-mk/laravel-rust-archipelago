@@ -120,7 +120,6 @@ mod tests {
                 ("DB_CONNECTION", "sqlite"),
                 ("DATABASE_URL", "sqlite::memory:"),
                 ("RPC_SECRET", "test-secret"),
-                ("RPC_CACHE_DRIVER", "memory"),
                 ("EVENT_STREAM_PUBLISHER_DRIVER", "direct"),
                 ("EVENT_STREAM_TRANSPORT_DRIVER", "memory"),
             ])
@@ -168,9 +167,9 @@ mod tests {
             let timestamp = laravel::now().timestamp().as_second().to_string();
             let signature = crate::signature::sign("test-secret", &timestamp, "/internal/iam/1/grants", &body, context)?;
             let response = client::post(format!("{rpc}/internal/iam/1/grants"))
-                .header("x-rpc-timestamp", timestamp)
-                .header("x-rpc-context", context)
-                .header("x-rpc-signature", signature)
+                .header(crate::headers::TIMESTAMP, timestamp)
+                .header(crate::headers::CONTEXT, context)
+                .header(crate::headers::SIGNATURE, signature)
                 .body(body.clone(), "application/json")
                 .await?;
             assert_eq!(response.status().as_u16(), 200);

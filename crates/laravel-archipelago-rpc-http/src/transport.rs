@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use crate::breaker::Breaker;
 use crate::config::RpcHttp;
-use crate::receive::ANSWER_HEADER;
+use crate::headers;
 use crate::signature::sign;
 
 pub struct HttpTransport {
@@ -54,9 +54,9 @@ impl RpcTransport for HttpTransport {
 
         let response = client::post(format!("{}{path}", host.trim_end_matches('/')))
             .accept_json()
-            .header("x-rpc-timestamp", timestamp)
-            .header("x-rpc-context", context)
-            .header("x-rpc-signature", signature)
+            .header(headers::TIMESTAMP, timestamp)
+            .header(headers::CONTEXT, context)
+            .header(headers::SIGNATURE, signature)
             .body(body, "application/json")
             .timeout(self.timeout)
             .await;
@@ -81,7 +81,7 @@ impl RpcTransport for HttpTransport {
             self.breaker.succeeded(&call.service);
         }
 
-        if (response.successful() || response.status() == 404) && response.header(ANSWER_HEADER).is_none() {
+        if (response.successful() || response.status() == 404) && response.header(headers::ANSWER).is_none() {
             return Err(laravel::Error::msg(format!(
                 "{host}{path} answered {} without being an Archipelago receiver: check the address of {}",
                 response.status(),

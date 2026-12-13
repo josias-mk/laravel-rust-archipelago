@@ -9,10 +9,9 @@ use archipelago::rpc::{self, Call};
 use serde_json::Value;
 
 use crate::config::RpcHttp;
+use crate::headers;
 use crate::signature::verify;
 
-// Only a response carrying it comes from an Archipelago receiver, not from a web server or a proxy.
-pub(crate) const ANSWER_HEADER: &str = "x-rpc-answer";
 
 pub async fn receive(
     version: u32,
@@ -25,9 +24,9 @@ pub async fn receive(
     let http = config.section::<RpcHttp>();
     let body = String::from_utf8_lossy(body);
     let header = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());
-    let timestamp = header("x-rpc-timestamp").unwrap_or_default();
-    let context = header("x-rpc-context").unwrap_or("{}");
-    let signature = header("x-rpc-signature").unwrap_or_default();
+    let timestamp = header(headers::TIMESTAMP).unwrap_or_default();
+    let context = header(headers::CONTEXT).unwrap_or("{}");
+    let signature = header(headers::SIGNATURE).unwrap_or_default();
 
     if !is_recent(timestamp, Duration::from(http.signature_ttl))
         || !verify(&http.secret, timestamp, path, &body, context, signature)
@@ -51,7 +50,7 @@ pub async fn receive(
         None => StatusCode::NOT_FOUND.into_response(),
     };
 
-    Ok(response.with_header(ANSWER_HEADER, "1"))
+    Ok(response.with_header(headers::ANSWER, "1"))
 }
 
 // signed less than RPC_HTTP_SIGNATURE_TTL ago, or that far ahead, for clocks a little apart

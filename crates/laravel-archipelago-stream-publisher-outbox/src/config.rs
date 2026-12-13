@@ -22,9 +22,8 @@ pub struct OutboxPublisher {
     // where the relays of the service note which one sends each stream
     #[env("EVENT_STREAM_PUBLISHER_OUTBOX_RELAY_DRIVER", default = RelayDriver::Database)]
     pub relay_driver: RelayDriver,
-    // with `redis`: the Redis the instances of the service share
-    #[env("EVENT_STREAM_PUBLISHER_OUTBOX_RELAY_REDIS_URL")]
-    pub relay_redis_url: Option<String>,
+    #[env("EVENT_STREAM_PUBLISHER_OUTBOX_RELAY_REDIS_CONNECTION", default = "default")]
+    pub relay_redis_connection: String,
     // the first word of every Redis key of the stream: the transport's variable, so both follow it
     #[env("EVENT_STREAM_TRANSPORT_REDIS_PREFIX", default = "stream")]
     pub relay_redis_prefix: String,
@@ -51,14 +50,11 @@ impl FromStr for RelayDriver {
 }
 
 impl OutboxPublisher {
-    // the name of the Redis connection that EVENT_STREAM_PUBLISHER_OUTBOX_RELAY_REDIS_URL opens
-    pub(crate) const RELAY_CONNECTION: &'static str = "archipelago-outbox-relay";
-
     pub(crate) fn relays(&self, service: &str) -> Relays {
         match self.relay_driver {
             RelayDriver::Database => Relays::Database,
             RelayDriver::Redis => Relays::Redis {
-                connection: Self::RELAY_CONNECTION.to_owned(),
+                connection: self.relay_redis_connection.clone(),
                 prefix: self.relay_redis_prefix.clone(),
                 service: service.to_owned(),
             },

@@ -3,6 +3,7 @@ mod declaration;
 pub(crate) mod direct;
 pub(crate) mod drivers;
 pub(crate) mod emit;
+mod handle_once;
 pub(crate) mod handlers;
 pub mod handling;
 pub(crate) mod interceptors;
@@ -24,6 +25,7 @@ use serde_json::Value;
 pub use archipelago_macros::{Event, stream_handler};
 
 pub use self::consumer::Consumer;
+pub use self::handle_once::HandleOnce;
 pub use self::handlers::{HandlerOptions, OnHandleFailure};
 pub use self::interceptors::{
     EmitNext, HandleNext, PropagateContext, PublishNext, ReceiveNext, StreamInterceptor, StreamInterceptors,
@@ -291,7 +293,7 @@ pub trait StreamTransport: Send + Sync + 'static {
         async { Err(laravel::Error::msg("this stream driver keeps no failures")) }
     }
 
-    // `handle_once`: whether this handler already succeeded on this event
+    // `HandleOnce`: whether this handler already succeeded on this event
     fn was_handled(
         &self,
         service: &str,

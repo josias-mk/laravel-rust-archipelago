@@ -1,5 +1,4 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::str::FromStr;
 
 use laravel::config::Section;
 use laravel::time::ExactDuration;
@@ -15,13 +14,6 @@ pub struct Archipelago {
     pub name: String,
     #[env("RPC_DRIVER", default = "http")]
     pub rpc_driver: String,
-    #[env("RPC_CACHE_DRIVER", default = AnswerStore::Redis)]
-    pub rpc_cache_driver: AnswerStore,
-    // the Redis every service sees, with `redis`
-    #[env("RPC_CACHE_URL")]
-    pub rpc_cache_url: Option<String>,
-    #[env("RPC_CACHE_PREFIX")]
-    pub rpc_cache_prefix: String,
     #[env("RPC_TIMEOUT", seconds, default = 2)]
     pub rpc_timeout: ExactDuration,
     #[env("RPC_BREAKER_FAILURE_COUNT", default = 5)]
@@ -100,7 +92,6 @@ impl Archipelago {
             tries: None,
             backoff: Some(self.consumer_backoff_times.clone()),
             on_failure: Some(self.consumer_on_failure),
-            handle_once: false,
         };
 
         match self.streams.get(stream) {
@@ -137,29 +128,4 @@ impl Archipelago {
     pub(crate) fn runs_handlers_of(&self, crate_name: &str) -> bool {
         crate_name == "app" || crate_name == env!("CARGO_CRATE_NAME") || self.handler_crates.contains(crate_name)
     }
-}
-
-// where remembered answers live: `memory` keeps them in the application, as CACHE_STORE=memory does in tests;
-// `redis` keeps them in the Redis every service sees, at RPC_CACHE_URL
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AnswerStore {
-    Memory,
-    Redis,
-}
-
-impl FromStr for AnswerStore {
-    type Err = String;
-
-    fn from_str(value: &str) -> Result<Self, String> {
-        match value {
-            "memory" => Ok(Self::Memory),
-            "redis" => Ok(Self::Redis),
-            _ => Err(format!("`{value}` isn't one of: memory, redis")),
-        }
-    }
-}
-
-impl Archipelago {
-    // the name of the Redis connection that RPC_CACHE_URL opens
-    pub(crate) const ANSWERS_CONNECTION: &'static str = "archipelago-answers";
 }

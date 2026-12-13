@@ -160,9 +160,10 @@ fn iam_relaying_in_redis() -> Application {
         .refresh_database()
         .with_env("SERVICE_NAME", &service)
         .with_env("EVENT_STREAM_PUBLISHER_OUTBOX_RELAY_DRIVER", "redis")
-        .with_env("EVENT_STREAM_PUBLISHER_OUTBOX_RELAY_REDIS_URL", SHARED)
+        .with_env("EVENT_STREAM_PUBLISHER_OUTBOX_RELAY_REDIS_CONNECTION", "shared")
         .with_config(|config: &mut Config, _env: &Env| {
             config.redis.add_connection("inspect", ConnectionConfig::new(SHARED));
+            config.redis.add_connection("shared", ConnectionConfig::new(SHARED));
         })
         .create()
 }
@@ -185,9 +186,10 @@ fn iam_relaying_in_redis_under_its_prefix() -> Application {
         .with_env("SERVICE_NAME", &service)
         .with_env("EVENT_STREAM_PUBLISHER_OUTBOX_RELAY_DRIVER", "redis")
         .with_env("EVENT_STREAM_TRANSPORT_REDIS_PREFIX", "acme")
-        .with_env("EVENT_STREAM_PUBLISHER_OUTBOX_RELAY_REDIS_URL", SHARED)
+        .with_env("EVENT_STREAM_PUBLISHER_OUTBOX_RELAY_REDIS_CONNECTION", "shared")
         .with_config(|config: &mut Config, _env: &Env| {
             config.redis.add_connection("inspect", ConnectionConfig::new(SHARED));
+            config.redis.add_connection("shared", ConnectionConfig::new(SHARED));
         })
         .create()
 }

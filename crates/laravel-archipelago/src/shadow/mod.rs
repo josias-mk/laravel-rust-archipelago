@@ -114,16 +114,20 @@ pub(crate) fn sources(archipelago: &Archipelago) -> Vec<&'static __Shadowed> {
 
 pub(crate) const CHANGED: &str = "archipelago.shadow.changed";
 pub(crate) const WANTED: &str = "archipelago.shadow.wanted";
+pub(crate) const CHANGED_HANDLER: &str = concat!(module_path!(), "::", stringify!(changed));
+pub(crate) const WANTED_HANDLER: &str = concat!(module_path!(), "::", stringify!(wanted));
 const REMOVALS: &str = "shadow_removals";
 
-// what `archipelago.shadow.changed` carries: the source table, the row's key, the copied columns; a deletion
-// carries a `deleted_at` among them
+// what `archipelago.shadow.changed` carries: the source table, the row's key, the copied columns, and for a
+// deletion its date, kept apart so that a copied column of any name stays a column
 #[doc(hidden)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Announced {
     pub source: String,
     pub key: i64,
     pub attributes: Map<String, Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deleted_at: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -142,18 +146,16 @@ pub fn __announced<S: Shadow, M: Model + Serialize>(model: &M, deleted: bool) ->
         .get(M::META.key.name())
         .and_then(Value::as_i64)
         .ok_or_else(|| laravel::Error::msg(format!("{} has no integer key", M::META.name)))?;
-    let mut attributes: Map<String, Value> = S::COLUMNS
+    let attributes: Map<String, Value> = S::COLUMNS
         .iter()
         .filter_map(|column| row.remove(*column).map(|value| ((*column).to_owned(), value)))
         .collect();
-    if deleted {
-        attributes.insert("deleted_at".to_owned(), serde_json::to_value(laravel::now().timestamp())?);
-    }
 
     Ok(Announced {
         source: S::SOURCE.to_owned(),
         key,
         attributes,
+        deleted_at: deleted.then(|| laravel::now().timestamp()),
     })
 }
 
@@ -253,12 +255,9 @@ pub(crate) async fn wanted(payload: Value) -> laravel::Result<()> {
 
 // an older announcement than the kept row, or than its removal, is ignored
 async fn sync<K: Keeper>(announced: Announced) -> laravel::Result<()> {
-    let mut attributes = announced.attributes;
+    let attributes = announced.attributes;
     // a deletion is dated by its deleted_at: the latest of the two dates, as ShadowModel::version did
-    let deleted_at = attributes
-        .remove("deleted_at")
-        .map(serde_json::from_value::<Timestamp>)
-        .transpose()?;
+    let deleted_at = announced.deleted_at;
     let deleted = deleted_at.is_some();
     let previous = K::Shadow::__find(announced.key).await?;
     let removal = removed_version(K::Shadow::SOURCE, announced.key).await?;

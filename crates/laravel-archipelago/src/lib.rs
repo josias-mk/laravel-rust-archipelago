@@ -1,3 +1,5 @@
+#[cfg(feature = "distributed-cache")]
+pub mod cache;
 mod config;
 mod console;
 mod foundation;
@@ -10,7 +12,7 @@ pub mod stream;
 pub mod testing;
 pub mod wait;
 
-pub use config::{AnswerStore, Archipelago};
+pub use config::Archipelago;
 pub use foundation::provider::ArchipelagoServiceProvider;
 pub use foundation::{Interceptors, WithInterceptors};
 

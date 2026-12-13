@@ -1,10 +1,13 @@
-use common::iam::services::IamClient;
-use laravel::db::{self, values};
+use common::iam::IamCacheKey;
+use laravel::cache;
 
-pub async fn assign_role(user_id: i64, role_id: i64) -> laravel::Result<()> {
-    db::table("role_user")
-        .insert(values! { role_id: role_id, user_id: user_id })
+use crate::models::User;
+
+pub async fn assign_role(user: &User, role_id: i64) -> laravel::Result<()> {
+    user.roles().attach(role_id).await?;
+    cache::store("distributed")?
+        .forget(IamCacheKey::grants(user.id).as_str())
         .await?;
 
-    IamClient::forget_grants(user_id).await
+    Ok(())
 }

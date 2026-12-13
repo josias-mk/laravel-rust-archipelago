@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use app::FindUserByToken;
 use laravel::Application;
+use laravel::cache;
 use laravel::config::{Config, Env};
 use laravel::http::client;
 use laravel::time::ToSpan;
@@ -30,7 +31,6 @@ fn command() -> Command {
         ("SERVICE_NAME", "iam"),
         ("SERVER_HOST", "127.0.0.1"),
         ("RPC_SECRET", SECRET),
-        ("RPC_CACHE_DRIVER", "memory"),
         ("EVENT_STREAM_PUBLISHER_DRIVER", "direct"),
         ("EVENT_STREAM_TRANSPORT_DRIVER", "memory"),
         ("APP_ENV", "production"),
@@ -83,7 +83,6 @@ fn caller(address: &str, path: &str) -> Application {
         .with_envs([
             ("SERVICE_NAME", "gateway"),
             ("RPC_SECRET", SECRET),
-            ("RPC_CACHE_DRIVER", "memory"),
             ("EVENT_STREAM_PUBLISHER_DRIVER", "direct"),
             ("EVENT_STREAM_TRANSPORT_DRIVER", "memory"),
         ])
@@ -163,20 +162,13 @@ async fn a_remembered_answer_still_answers_when_iam_is_down() -> laravel::Result
     process.arg("rpc:serve").env("RPC_HTTP_PORT", port.to_string());
     let iam = start(process, port);
     let gateway = caller(&iam.address, "{service}/rpc/{version}/{message}");
-    let find_ada = || rpc::send(FindUserByToken { token: "ada-token".to_owned() });
+    let find_ada = || async { rpc::send(FindUserByToken { token: "ada-token".to_owned() }).await };
+    let remember_ada = async || cache::remember("iam:users:ada-token", 7.days(), find_ada).await;
 
-    let first = gateway
-        .scope(async || find_ada().remember("iam:users:ada-token", 7.days()).await)
-        .await?;
+    let first: Option<i64> = gateway.scope(remember_ada).await?;
     drop(iam);
-    let (remembered, asked) = gateway
-        .scope(async || {
-            (
-                find_ada().remember("iam:users:ada-token", 7.days()).await,
-                find_ada().await,
-            )
-        })
-        .await;
+    let (remembered, asked): (laravel::Result<Option<i64>>, _) =
+        gateway.scope(async || (remember_ada().await, find_ada().await)).await;
 
     assert_eq!(first, Some(42));
     assert_eq!(remembered?, first);

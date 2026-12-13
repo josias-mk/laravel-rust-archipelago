@@ -9,7 +9,7 @@ use laravel::container::Inject;
 use laravel::redis::client::streams::{StreamPendingReply, StreamRangeReply};
 use laravel::redis::{self, Connection};
 use laravel::testing::prelude::*;
-use archipelago::stream::{Event, Published, StreamTransport, stream_handler};
+use archipelago::stream::{Event, HandleOnce, Published, StreamTransport, stream_handler};
 use archipelago::testing::streams;
 use archipelago::{Archipelago, ArchipelagoServiceProvider};
 use archipelago_stream_transport_redis::{RedisStream, RedisStreamServiceProvider, RedisStreamTransport};
@@ -20,6 +20,8 @@ use uuid::Uuid;
 
 // the local Redis stands for the shared one
 const SHARED: &str = "redis://127.0.0.1:6379/5";
+
+const UNREACHABLE: &str = "redis://127.0.0.1:1/5";
 
 #[derive(Debug, Clone, PartialEq, Event, Serialize, Deserialize)]
 #[event(name = "iam.user.registered")]
@@ -107,7 +109,7 @@ impl Bench {
                 ("SERVICE_NAME", name),
                 ("DATABASE_URL", "sqlite::memory:"),
                 ("EVENT_STREAM_TRANSPORT_DRIVER", "redis"),
-                ("EVENT_STREAM_TRANSPORT_REDIS_URL", SHARED),
+                ("EVENT_STREAM_TRANSPORT_REDIS_CONNECTION", "shared"),
                 // these tests are about the transport: the event leaves at the commit, without an outbox
                 ("EVENT_STREAM_PUBLISHER_DRIVER", "direct"),
                 ("EVENT_STREAM_TRANSPORT_REDIS_PREFIX", self.prefix.as_str()),
@@ -121,6 +123,8 @@ impl Bench {
             .with_config(|config: &mut Config, _env: &Env| {
                 // the test looks into Redis on its own connection, never behind the consumer's blocking read
                 config.redis.add_connection("inspect", ConnectionConfig::new(SHARED));
+                config.redis.add_connection("shared", ConnectionConfig::new(SHARED));
+                config.redis.add_connection("unreachable", ConnectionConfig::new(UNREACHABLE));
                 config.section_mut::<Archipelago>().discover(env!("CARGO_CRATE_NAME"));
             })
             .with_services(|app| {
@@ -568,7 +572,7 @@ pub struct UserInvited {
 #[derive(Default)]
 pub struct Mails(Mutex<Vec<i64>>);
 
-#[stream_handler(handle_once)]
+#[stream_handler(interceptors = [HandleOnce])]
 pub async fn send_welcome(event: UserInvited, mails: Inject<Mails>) -> laravel::Result<()> {
     mails.0.lock().expect("mails").push(event.user_id);
 
@@ -975,7 +979,7 @@ async fn the_wait_between_tries_follows_the_setting() -> laravel::Result<()> {
 async fn an_unreachable_redis_doesnt_stop_consume() -> laravel::Result<()> {
     let mut bench = Bench::new();
     let analytics = bench
-        .service("analytics", [("EVENT_STREAM_TRANSPORT_REDIS_URL", "redis://127.0.0.1:1/5")])
+        .service("analytics", [("EVENT_STREAM_TRANSPORT_REDIS_CONNECTION", "unreachable")])
         .await?;
 
     let consumer = consume(&analytics);
@@ -989,13 +993,14 @@ async fn an_unreachable_redis_doesnt_stop_consume() -> laravel::Result<()> {
 }
 
 #[tokio::test]
-async fn a_service_reading_redis_without_its_address_does_not_start() {
+async fn a_service_reading_redis_on_an_undeclared_connection_does_not_start() {
     let app = Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_envs([
             ("SERVICE_NAME", "analytics"),
             ("DATABASE_URL", "sqlite::memory:"),
             ("EVENT_STREAM_TRANSPORT_DRIVER", "redis"),
+            ("EVENT_STREAM_TRANSPORT_REDIS_CONNECTION", "shared"),
             ("EVENT_STREAM_PUBLISHER_DRIVER", "direct"),
         ])
         .with_providers(|providers| {
@@ -1004,10 +1009,12 @@ async fn a_service_reading_redis_without_its_address_does_not_start() {
         })
         .create();
 
-    let error = app.boot().await.expect_err("analytics has no Redis to read").to_string();
+    let error = app.boot().await.expect_err("analytics declared no `shared` connection").to_string();
 
     assert!(
-        error.contains("EVENT_STREAM_TRANSPORT_REDIS_URL isn't set"),
+        error.contains(
+            "EVENT_STREAM_TRANSPORT_REDIS_CONNECTION is `shared`, which isn't a Redis connection of config.redis"
+        ),
         "{error}"
     );
 }

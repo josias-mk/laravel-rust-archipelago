@@ -1,3 +1,3 @@
 mod notification;
 
-pub use notification::Notification;
+pub use notification::{Notification, NotificationType};

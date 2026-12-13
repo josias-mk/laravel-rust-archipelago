@@ -38,7 +38,6 @@ pub fn service(name: &str) -> ApplicationBuilder {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_env("SERVICE_NAME", name)
-        .with_env("RPC_CACHE_DRIVER", "memory")
         .with_env("EVENT_STREAM_TRANSPORT_DRIVER", "memory")
         .with_env("EVENT_STREAM_PUBLISHER_DRIVER", "direct")
         .with_providers(|providers| {

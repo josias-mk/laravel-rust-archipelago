@@ -333,6 +333,22 @@ async fn shadows_want_asks_the_owner_to_send_its_rows_again(app: Application) ->
     Ok(())
 }
 
+#[laravel::test(app = keeping_all)]
+async fn a_deletion_is_announced_apart_from_the_copied_columns(app: Application) -> laravel::Result<()> {
+    migrated(&app).await?;
+    let ada = ada().await?;
+
+    let changed = archipelago::shadow::__announced::<UserShadow, User>(&ada, false)?;
+    let deleted = archipelago::shadow::__announced::<UserShadow, User>(&ada, true)?;
+
+    assert_eq!(changed.deleted_at, None);
+    assert!(deleted.deleted_at.is_some());
+    assert_eq!(changed.attributes, deleted.attributes, "the copied columns are the same, deleted or not");
+    assert!(!deleted.attributes.contains_key("deleted_at"));
+
+    Ok(())
+}
+
 // what #[shadowed] announced for this row, as an envelope sent again later
 fn announcement(user: &User, deleted: bool) -> laravel::Result<Envelope> {
     let announced = archipelago::shadow::__announced::<UserShadow, User>(user, deleted)?;

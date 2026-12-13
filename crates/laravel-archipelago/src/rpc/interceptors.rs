@@ -6,7 +6,7 @@ use laravel::cache;
 use serde_json::Value;
 
 use crate::Archipelago;
-use crate::rpc::Call;
+use crate::rpc::{CALL_ID_HEADER, Call};
 
 pub trait RpcInterceptor: Send + Sync + 'static {
     fn outgoing(&self, call: &mut Call) {
@@ -68,7 +68,7 @@ pub struct RetryGuard;
 
 impl RpcInterceptor for RetryGuard {
     async fn incoming(&self, call: &Call, next: Next<'_>) -> laravel::Result<Option<Value>> {
-        let Some(id) = call.headers.get("call-id") else {
+        let Some(id) = call.headers.get(CALL_ID_HEADER) else {
             laravel::abort!(403);
         };
         // RPC_RETRY_GUARD_TIME: rpc-http doesn't start when it's shorter than the time a signature stays accepted

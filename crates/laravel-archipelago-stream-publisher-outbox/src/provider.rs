@@ -1,4 +1,4 @@
-use laravel::config::redis::{ConnectionConfig, Redis};
+use laravel::config::redis::Redis;
 use laravel::config::{Config, Env};
 use laravel::container::{Container, Registrar};
 use laravel::foundation::ServiceProvider;
@@ -13,12 +13,6 @@ pub struct OutboxPublisherServiceProvider;
 impl ServiceProvider for OutboxPublisherServiceProvider {
     fn config(&self, config: &mut Config, env: &Env) {
         config.discover(env!("CARGO_CRATE_NAME"), env);
-        let outbox = config.section::<OutboxPublisher>();
-        if let (RelayDriver::Redis, Some(url)) = (outbox.relay_driver, outbox.relay_redis_url.clone()) {
-            config
-                .section_mut::<Redis>()
-                .add_connection(OutboxPublisher::RELAY_CONNECTION, ConnectionConfig::new(url));
-        }
     }
 
     fn register(&self, app: &mut Registrar) {
@@ -43,11 +37,14 @@ impl ServiceProvider for OutboxPublisherServiceProvider {
             return Ok(());
         }
         let outbox = config.section::<OutboxPublisher>();
-        if outbox.relay_driver == RelayDriver::Redis && outbox.relay_redis_url.is_none() {
-            return Err(laravel::Error::msg(
-                "EVENT_STREAM_PUBLISHER_OUTBOX_RELAY_DRIVER is `redis`, but \
-                 EVENT_STREAM_PUBLISHER_OUTBOX_RELAY_REDIS_URL isn't set",
-            ));
+        if outbox.relay_driver == RelayDriver::Redis
+            && !config.section::<Redis>().connections.contains_key(&outbox.relay_redis_connection)
+        {
+            return Err(laravel::Error::msg(format!(
+                "EVENT_STREAM_PUBLISHER_OUTBOX_RELAY_REDIS_CONNECTION is `{}`, which isn't a Redis connection of \
+                 config.redis",
+                outbox.relay_redis_connection
+            )));
         }
 
         Ok(())

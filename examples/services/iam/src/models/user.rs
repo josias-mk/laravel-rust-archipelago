@@ -1,9 +1,11 @@
 use common::iam::shadows::UserShadow;
 use laravel::auth::{Authenticatable, RememberToken};
 use laravel::hash::PasswordHash;
-use laravel::model::model;
+use laravel::model::{BelongsToMany, model};
 use laravel::time::Timestamp;
 use archipelago::shadow::shadowed;
+
+use crate::models::Role;
 
 #[shadowed(UserShadow)]
 #[model]
@@ -21,4 +23,7 @@ pub struct User {
     pub remember_token: Option<RememberToken>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+
+    #[belongs_to_many]
+    pub roles: BelongsToMany<Role>,
 }

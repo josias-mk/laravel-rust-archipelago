@@ -154,7 +154,7 @@ impl RedisStreamTransport {
     }
 
     fn redis(&self) -> laravel::Result<Connection> {
-        redis::connection(RedisStream::CONNECTION)
+        redis::connection(&self.config.connection)
     }
 
     // for `read` with `acknowledged` and for `trim`: the least of every group, what it read or just before the

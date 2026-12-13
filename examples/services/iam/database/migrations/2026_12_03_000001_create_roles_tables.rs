@@ -21,6 +21,8 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
         .create("role_user", |table| {
             table.big_integer("role_id").index();
             table.big_integer("user_id").index();
+
+            table.unique(["role_id", "user_id"]);
         })
         .await?;
 

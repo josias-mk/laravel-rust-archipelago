@@ -1,7 +1,6 @@
 mod common;
 
 use laravel::testing::prelude::*;
-use laravel::time::ToSpan;
 use archipelago::WithInterceptors;
 use archipelago::rpc::{self, Call, Message, RpcInterceptor, Unavailable};
 use archipelago::testing;
@@ -44,124 +43,6 @@ async fn a_message_that_breaks_its_rules_does_not_leave(_app: Application) {
 }
 
 #[laravel::test(app = analytics)]
-async fn a_remembered_answer_is_not_asked_again_until_forgotten(_app: Application) -> laravel::Result<()> {
-    let calls = testing::rpc::fake().await;
-    calls.answer::<Grants>(grants);
-
-    for _ in 0..2 {
-        let answer = rpc::send(Grants { user_id: 42 })
-            .remember("iam:grants:42", 7.days())
-            .await?;
-
-        assert_eq!(answer, Some(vec!["analytics.signups.read".to_owned()]));
-    }
-    calls.assert_sent_count(1);
-
-    rpc::forget("iam:grants:42").await?;
-    rpc::send(Grants { user_id: 42 })
-        .remember("iam:grants:42", 7.days())
-        .await?;
-    calls.assert_sent_count(2);
-
-    Ok(())
-}
-
-#[laravel::test(app = analytics)]
-async fn a_remembered_answer_is_asked_again_once_its_time_is_over(app: Application) -> laravel::Result<()> {
-    let calls = testing::rpc::fake().await;
-    calls.answer::<Grants>(grants);
-
-    rpc::send(Grants { user_id: 42 })
-        .remember("iam:grants:42", 7.days())
-        .await?;
-    app.travel(6.days());
-    rpc::send(Grants { user_id: 42 })
-        .remember("iam:grants:42", 7.days())
-        .await?;
-    calls.assert_sent_count(1);
-
-    app.travel(2.days());
-    rpc::send(Grants { user_id: 42 })
-        .remember("iam:grants:42", 7.days())
-        .await?;
-    calls.assert_sent_count(2);
-
-    Ok(())
-}
-
-#[laravel::test(app = analytics)]
-async fn a_remembered_answer_outlives_the_fake_that_answered_it(_app: Application) -> laravel::Result<()> {
-    {
-        let calls = testing::rpc::fake().await;
-        calls.answer::<Grants>(grants);
-        rpc::send(Grants { user_id: 42 })
-            .remember("iam:grants:42", 7.days())
-            .await?;
-    }
-
-    let calls = testing::rpc::fake().await;
-    let answer = rpc::send(Grants { user_id: 42 })
-        .remember("iam:grants:42", 7.days())
-        .await?;
-
-    assert_eq!(answer, Some(vec!["analytics.signups.read".to_owned()]));
-    calls.assert_nothing_sent();
-
-    Ok(())
-}
-
-#[laravel::test(app = analytics)]
-async fn an_empty_list_is_remembered(_app: Application) -> laravel::Result<()> {
-    let calls = testing::rpc::fake().await;
-    calls.answer::<Grants>(grants);
-
-    for _ in 0..2 {
-        let answer = rpc::send(Grants { user_id: 7 })
-            .remember("iam:grants:7", 7.days())
-            .await?;
-
-        assert_eq!(answer, Some(vec![]));
-    }
-    calls.assert_sent_count(1);
-
-    Ok(())
-}
-
-#[laravel::test(app = analytics)]
-async fn no_answer_is_not_remembered(_app: Application) -> laravel::Result<()> {
-    let calls = testing::rpc::fake().await;
-    calls.answer::<Grants>(grants);
-
-    for _ in 0..2 {
-        let answer = rpc::send(Grants { user_id: 99 })
-            .remember("iam:grants:99", 7.days())
-            .await?;
-
-        assert_eq!(answer, None);
-    }
-    calls.assert_sent_count(2);
-
-    Ok(())
-}
-
-#[laravel::test(app = analytics)]
-async fn an_answer_kept_for_no_time_is_not_kept_and_answers_nothing(_app: Application) -> laravel::Result<()> {
-    let calls = testing::rpc::fake().await;
-    calls.answer::<Grants>(grants);
-
-    for _ in 0..2 {
-        let answer = rpc::send(Grants { user_id: 42 })
-            .remember_until("iam:grants:42", |_| 0.seconds())
-            .await?;
-
-        assert_eq!(answer, None);
-    }
-    calls.assert_sent_count(2);
-
-    Ok(())
-}
-
-#[laravel::test(app = analytics)]
 async fn a_second_fake_hands_back_to_the_first_when_dropped(_app: Application) -> laravel::Result<()> {
     let calls = testing::rpc::fake().await;
     calls.answer::<Grants>(grants);
@@ -177,33 +58,6 @@ async fn a_second_fake_hands_back_to_the_first_when_dropped(_app: Application) -
         Some(vec!["analytics.signups.read".to_owned()])
     );
     calls.assert_sent_count(1);
-
-    Ok(())
-}
-
-#[laravel::test(app = analytics)]
-async fn after_ada_loses_her_role_iam_answers_an_empty_list(_app: Application) -> laravel::Result<()> {
-    let calls = testing::rpc::fake().await;
-    calls.answer::<Grants>(
-        testing::rpc::sequence()
-            .push(Some(vec!["analytics.signups.read".to_owned()]))
-            .push(Some(vec![])),
-    );
-
-    for _ in 0..2 {
-        let answer = rpc::send(Grants { user_id: 42 })
-            .remember("iam:grants:42", 7.days())
-            .await?;
-
-        assert_eq!(answer, Some(vec!["analytics.signups.read".to_owned()]));
-    }
-    rpc::forget("iam:grants:42").await?;
-    let answer = rpc::send(Grants { user_id: 42 })
-        .remember("iam:grants:42", 7.days())
-        .await?;
-
-    assert_eq!(answer, Some(vec![]));
-    calls.assert_sent_count(2);
 
     Ok(())
 }

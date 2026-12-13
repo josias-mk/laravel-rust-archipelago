@@ -35,7 +35,6 @@ pub struct HandlerOptions {
     pub tries: Option<u32>,
     pub backoff: Option<Backoff>,
     pub on_failure: Option<OnHandleFailure>,
-    pub handle_once: bool,
 }
 
 impl HandlerOptions {
@@ -46,7 +45,6 @@ impl HandlerOptions {
             tries: self.tries.or(fallback.tries),
             backoff: self.backoff.or_else(|| fallback.backoff.clone()),
             on_failure: self.on_failure.or(fallback.on_failure),
-            handle_once: self.handle_once || fallback.handle_once,
         }
     }
 
@@ -153,7 +151,7 @@ inventory::submit! {
         crate_name: env!("CARGO_CRATE_NAME"),
         event: crate::shadow::CHANGED,
         version: 1,
-        function: || "archipelago::shadow::changed",
+        function: || crate::shadow::CHANGED_HANDLER,
         options: HandlerOptions::default,
         interceptors: Vec::new,
         handle: |payload, _| Box::pin(async move { crate::shadow::changed(payload, &emitter()).await }),
@@ -166,7 +164,7 @@ inventory::submit! {
         crate_name: env!("CARGO_CRATE_NAME"),
         event: crate::shadow::WANTED,
         version: 1,
-        function: || "archipelago::shadow::wanted",
+        function: || crate::shadow::WANTED_HANDLER,
         options: HandlerOptions::default,
         interceptors: Vec::new,
         handle: |payload, _| Box::pin(crate::shadow::wanted(payload)),

@@ -1,6 +1,6 @@
 use std::future::Future;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use futures_util::future::BoxFuture;
 use tokio::sync::Notify;
@@ -13,7 +13,7 @@ use crate::stream::streams::Streams;
 use crate::stream::{Consumer, Envelope, Failure, Hold, OnHandleFailure, Pulled, Reader};
 
 // handles each event as soon as it's pulled, then acknowledges it; the transport keeps it meanwhile, so nothing
-// is lost, and `handle_once` keeps a handler from running again on an event that comes back
+// is lost, and the `HandleOnce` interceptor keeps a handler from running again on an event that comes back
 pub(crate) struct Direct;
 
 impl Consumer for Direct {
@@ -228,20 +228,10 @@ async fn run_handler(
     let options = handler.options(envelope);
     let (tries, backoff, rule) = (options.tries(), options.backoff(), options.on_failure());
 
-    if options.handle_once && transport.was_handled(service, envelope, name).await? {
-        return Ok(());
-    }
-
     let mut failures = 0;
     loop {
         let error = match handler.run(envelope).await {
-            Ok(()) => {
-                if options.handle_once {
-                    let kept_for = Duration::from(archipelago.consumer_handle_once_time);
-                    transport.record_handled(service, envelope, name, kept_for).await?;
-                }
-                return Ok(());
-            }
+            Ok(()) => return Ok(()),
             Err(error) => error,
         };
         failures += 1;

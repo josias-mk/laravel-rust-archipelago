@@ -9,7 +9,7 @@ use laravel::db;
 use laravel::foundation::ApplicationBuilder;
 use laravel::testing::prelude::*;
 use archipelago::stream::{
-    EmitNext, Envelope, Event, HandleNext, Hold, OnHandleFailure, PropagateContext, PublishNext, Published, Pulled,
+    EmitNext, Envelope, Event, HandleNext, HandleOnce, Hold, OnHandleFailure, PropagateContext, PublishNext, Published, Pulled,
     Reader, ReceiveNext, Stream, StreamInterceptor, StreamTransport, stream_handler,
 };
 use archipelago::testing::streams;
@@ -173,7 +173,7 @@ pub struct UserInvited {
 #[derive(Default)]
 pub struct Mails(Mutex<Vec<i64>>);
 
-#[stream_handler(handle_once)]
+#[stream_handler(interceptors = [HandleOnce])]
 pub async fn send_welcome(event: UserInvited, mails: Inject<Mails>) -> laravel::Result<()> {
     mails.0.lock().expect("mails").push(event.user_id);
 
@@ -735,7 +735,7 @@ async fn the_stream_s_options_come_before_the_service_s_settings(app: Applicatio
 }
 
 #[laravel::test(app = analytics)]
-async fn a_handler_marked_handle_once_runs_once_on_an_event_that_comes_back(_app: Application) -> laravel::Result<()> {
+async fn a_handler_behind_handle_once_runs_once_on_an_event_that_comes_back(_app: Application) -> laravel::Result<()> {
     let invited = streams::envelope(&UserInvited { user_id: 42 })?;
 
     streams::receive(&invited).await?;
@@ -859,7 +859,7 @@ async fn replay_hands_the_events_again_without_moving_the_service(app: Applicati
 }
 
 #[laravel::test(app = analytics)]
-async fn replay_skips_what_a_handle_once_handler_already_did(app: Application) -> laravel::Result<()> {
+async fn replay_skips_what_a_handler_behind_handle_once_already_did(app: Application) -> laravel::Result<()> {
     UserInvited { user_id: 42 }.emit().await?;
     consume(&app).await;
 
@@ -1060,4 +1060,13 @@ async fn without_propagate_context_the_event_carries_no_context() -> laravel::Re
     assert!(!envelope.headers.contains_key("traceparent"), "{:?}", envelope.headers);
 
     Ok(())
+}
+
+#[test]
+fn a_handler_without_a_name_keeps_the_name_it_had() {
+    let names: Vec<&str> = archipelago::__private::inventory::iter::<archipelago::stream::__Handler>()
+        .map(|handler| (handler.function)())
+        .collect();
+
+    assert!(names.contains(&std::any::type_name_of_val(&record_signup)), "{names:?}");
 }

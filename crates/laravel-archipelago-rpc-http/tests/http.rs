@@ -4,23 +4,20 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use hmac::{Hmac, Mac};
 use laravel::Application;
-use laravel::config::redis::ConnectionConfig;
 use laravel::config::{Config, Env};
 use laravel::foundation::ApplicationBuilder;
 use laravel::http::client;
-use laravel::redis::{self, Commands};
 use laravel::testing::MakesConsoleRequests;
 use laravel::time::ToSpan;
 use laravel::validation::Validate;
 use archipelago::rpc::{self, Message, RetryGuard, Unavailable, answers};
-use archipelago::{Archipelago, ArchipelagoServiceProvider};
+use archipelago::ArchipelagoServiceProvider;
 use archipelago_rpc_http::{RpcHttp, RpcHttpServiceProvider};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::Sha256;
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
-use uuid::Uuid;
 
 const SECRET: &str = "a-secret-every-service-shares";
 
@@ -229,37 +226,6 @@ async fn once_put_aside_iam_is_tried_again_by_a_single_call() {
     assert_eq!(attempts.load(Ordering::SeqCst), 6);
 }
 
-// what another program reads and deletes, as `Les réponses gardées` documents it...
-#[tokio::test]
-async fn a_remembered_answer_is_json_under_its_prefixed_key_until_forgotten() -> laravel::Result<()> {
-    let (iam, _server) = serve_iam().await;
-    let analytics = analytics(&iam, []);
-
-    let (kept, forgotten) = analytics
-        .scope(async || -> laravel::Result<_> {
-            let key = format!(
-                "{}iam:grants:42",
-                laravel::config().section::<Archipelago>().rpc_cache_prefix
-            );
-            let mut shared = redis::connection("inspect")?;
-
-            rpc::send(Grants { user_id: 42 })
-                .remember("iam:grants:42", 7.days())
-                .await?;
-            let kept = shared.get(&key).await?;
-            rpc::forget("iam:grants:42").await?;
-            let forgotten = shared.get(&key).await?;
-
-            Ok((kept, forgotten))
-        })
-        .await?;
-
-    assert_eq!(kept.as_deref(), Some(r#"["analytics.signups.read"]"#));
-    assert_eq!(forgotten, None);
-
-    Ok(())
-}
-
 // a signature accepted 120 s before and after its time: a copied call could come back after iam forgot its ID
 #[tokio::test]
 async fn iam_does_not_start_when_it_forgets_a_call_before_its_signature_expires() {
@@ -295,7 +261,6 @@ fn service(name: &str) -> ApplicationBuilder {
             ("RPC_SECRET", SECRET),
             ("EVENT_STREAM_TRANSPORT_DRIVER", "memory"),
             ("EVENT_STREAM_PUBLISHER_DRIVER", "direct"),
-            ("RPC_CACHE_DRIVER", "memory"),
         ])
         .with_providers(|providers| {
             providers.add(ArchipelagoServiceProvider);
@@ -330,21 +295,12 @@ async fn serve_iam() -> (String, JoinHandle<()>) {
     (address, server)
 }
 
-// the local Redis stands for the one every service sees
-const SHARED: &str = "redis://127.0.0.1:6379/5";
-
-// each test keeps its answers under its own prefix...
 fn analytics<const N: usize>(iam: &str, envs: [(&str, &str); N]) -> Application {
     let iam = iam.to_owned();
-    let prefix = format!("laravel-archipelago-tests:{}:", Uuid::new_v4());
 
     service("analytics")
-        .with_env("RPC_CACHE_DRIVER", "redis")
-        .with_env("RPC_CACHE_URL", SHARED)
-        .with_env("RPC_CACHE_PREFIX", prefix)
         .with_envs(envs)
         .with_config(move |config: &mut Config, _env: &Env| {
-            config.redis.add_connection("inspect", ConnectionConfig::new(SHARED));
             config.section_mut::<RpcHttp>().service("iam", iam);
         })
         .create()

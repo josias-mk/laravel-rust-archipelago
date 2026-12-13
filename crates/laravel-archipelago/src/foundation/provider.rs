@@ -1,9 +1,8 @@
-use laravel::config::redis::{ConnectionConfig, Redis};
 use laravel::config::{Config, Env};
 use laravel::container::{Container, Registrar};
 use laravel::foundation::ServiceProvider;
 
-use crate::{AnswerStore, Archipelago};
+use crate::Archipelago;
 use crate::rpc::RpcInterceptors;
 use crate::rpc::calls::Calls;
 use crate::rpc::drivers::rpc_drivers;
@@ -16,12 +15,12 @@ pub struct ArchipelagoServiceProvider;
 impl ServiceProvider for ArchipelagoServiceProvider {
     fn config(&self, config: &mut Config, env: &Env) {
         config.discover(env!("CARGO_CRATE_NAME"), env);
-        let archipelago = config.section::<Archipelago>();
-        if let (AnswerStore::Redis, Some(url)) = (archipelago.rpc_cache_driver, archipelago.rpc_cache_url.clone()) {
-            config
-                .section_mut::<Redis>()
-                .add_connection(Archipelago::ANSWERS_CONNECTION, ConnectionConfig::new(url));
-        }
+        #[cfg(feature = "distributed-cache")]
+        config.cache.add_store(
+            crate::cache::DRIVER,
+            laravel::config::cache::StoreConfig::custom(crate::cache::DRIVER)
+                .settings(crate::cache::DistributedStore::from_env(env)),
+        );
     }
 
     fn register(&self, app: &mut Registrar) {
@@ -30,6 +29,12 @@ impl ServiceProvider for ArchipelagoServiceProvider {
         app.instance(StreamInterceptors::default());
         app.singleton(async |app| Ok(Calls::new(app)));
         app.singleton(async |app| Ok(Streams::new(app)));
+        #[cfg(feature = "distributed-cache")]
+        app.cache().extend(crate::cache::DRIVER, |app, definition| async move {
+            let settings = definition.settings::<crate::cache::DistributedStore>()?.clone();
+
+            Ok(crate::cache::UnprefixedStore::new(settings, app.config().cache.prefix.clone()))
+        });
 
         // migrate creates the copies the service keeps, and where their removals are remembered
         #[cfg(feature = "database")]

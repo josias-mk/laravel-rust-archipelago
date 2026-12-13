@@ -7,7 +7,7 @@ use laravel::foundation::ApplicationBuilder;
 use archipelago::rpc::{Call, RpcTransport};
 use archipelago::stream::{OnHandleFailure, Stream};
 use archipelago::wait::Backoff;
-use archipelago::{AnswerStore, Archipelago, ArchipelagoServiceProvider};
+use archipelago::{Archipelago, ArchipelagoServiceProvider};
 use serde_json::Value;
 
 // a call driver of this test only: an application has it once its configuration holds the Loopback section
@@ -33,9 +33,6 @@ fn an_unset_variable_takes_the_documented_default() {
 
     assert_eq!(archipelago.name, "analytics");
     assert_eq!(archipelago.rpc_driver, "http");
-    assert_eq!(archipelago.rpc_cache_driver, AnswerStore::Redis);
-    assert_eq!(archipelago.rpc_cache_url, None);
-    assert_eq!(archipelago.rpc_cache_prefix, "");
     assert_eq!(Duration::from(archipelago.rpc_timeout), Duration::from_secs(2));
     assert_eq!(archipelago.rpc_breaker_failure_count, 5);
     assert_eq!(
@@ -122,7 +119,6 @@ fn the_env_chooses_the_event_stream() {
             ("EVENT_STREAM_CONSUMER_DRIVER", "inbox"),
             ("EVENT_STREAM_CONSUMER_ON_FAILURE", "defer"),
             ("EVENT_STREAM_CONSUMER_BACKOFF_TIMES", "1,5"),
-            ("RPC_CACHE_DRIVER", "memory"),
         ])
         .create();
     let archipelago = app.config().section::<Archipelago>();
@@ -133,7 +129,6 @@ fn the_env_chooses_the_event_stream() {
     assert_eq!(archipelago.consumer_on_failure, OnHandleFailure::Defer);
     assert_eq!(archipelago.consumer_backoff_times.wait_after(1), Duration::from_secs(1));
     assert_eq!(archipelago.consumer_backoff_times.wait_after(9), Duration::from_secs(5));
-    assert_eq!(archipelago.rpc_cache_driver, AnswerStore::Memory);
 }
 
 #[test]

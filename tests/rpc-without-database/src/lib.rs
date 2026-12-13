@@ -34,7 +34,6 @@ pub mod testing {
             .with_envs([
                 ("SERVICE_NAME", "gateway"),
                 ("RPC_SECRET", "a-secret-for-tests"),
-                ("RPC_CACHE_DRIVER", "memory"),
                 ("EVENT_STREAM_TRANSPORT_DRIVER", "memory"),
                 ("EVENT_STREAM_PUBLISHER_DRIVER", "direct"),
             ])
