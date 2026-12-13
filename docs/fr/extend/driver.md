@@ -206,7 +206,7 @@ async fn record_handled(&self, service: &str, envelope: &Envelope, handler: &str
 | `skip_oldest`, `skip_until` | `stream:skip` | la commande échoue |
 | `status` | `stream:monitor` | le retard du service s'affiche comme inconnu |
 | `record_failure`, `failures`, `forget_failure`, `retry_failure` | `defer` avec `direct`, et les commandes des échecs | un échec `defer` n'est pas gardé : l'événement revient, comme avec `block` |
-| `was_handled`, `record_handled` | `handle_once` avec `direct` | le handler échoue à chaque livraison |
+| `was_handled`, `record_handled` | l'intercepteur `HandleOnce` | le handler échoue à chaque livraison |
 | `read` | `stream:replay`, `stream:export` | la commande échoue |
 | `trim` | `stream:trim`, `stream:export --trim` | la commande échoue |
 
@@ -228,7 +228,7 @@ fonctions associées à l'événement. Si l'échec a déjà été relancé ou su
 `false` ; deux commandes simultanées ne doivent pas préparer deux relances du même échec.
 
 Votre méthode `record_handled` conserve la réussite d'une fonction pendant la durée `ttl`, fournie
-par le consumer pour la protection `handle_once` contre les doubles traitements.
+par l'intercepteur `HandleOnce` contre les doubles traitements.
 
 `read` avec `range.acknowledged` et `trim` s'arrêtent tous deux avant le premier événement qu'un des
 services qui lisent le flux n'a pas confirmé ; `range.until` et `until` ne font que les arrêter plus tôt.
@@ -860,7 +860,7 @@ pub trait Consumer: Send + Sync + 'static {
 
 | Consumer | Fourni par | Ce qu'il fait |
 |---|---|---|
-| `direct` | le cœur, défaut | traite chaque événement dès qu'il le tire, puis le confirme ; ses échecs et ses réussites `handle_once` sont gardés par le transport |
+| `direct` | le cœur, défaut | traite chaque événement dès qu'il le tire, puis le confirme ; ses échecs et les réussites de `HandleOnce` sont gardés par le transport |
 | `inbox` | `laravel-archipelago-stream-consumer-inbox` | écrit l'événement dans sa table à l'arrivée, le confirme, le traite ; la ligne passe à faite dans la transaction du handler |
 
 Un consumer lance les handlers du service par le module `archipelago::stream::handling`, que
@@ -876,5 +876,5 @@ Un consumer lance les handlers du service par le module `archipelago::stream::ha
 | `handler.options(&enveloppe)` | ses `HandlerOptions` : les siennes, puis celles du flux, puis celles du service |
 | `handler.run(&enveloppe)` | un essai, entouré des intercepteurs du service puis des siens |
 
-Le consumer applique lui-même `tries`, `backoff`, `on_failure` et `handle_once` : `HandlerOptions` les
+Le consumer applique lui-même `tries`, `backoff` et `on_failure` : `HandlerOptions` les
 donne déjà résolus par `tries()`, `backoff()` et `on_failure()`.

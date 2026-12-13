@@ -14,7 +14,6 @@ use app::mail::Welcome;
 use app::models::Notification;
 use common::iam::events::UserRegistered;
 use common::iam::shadows::UserShadow;
-use common::notifications::events::MailSent;
 use laravel::mail;
 use laravel::testing::prelude::*;
 use archipelago::testing::{shadows, streams};
@@ -33,7 +32,7 @@ async fn a_registration_is_welcomed_once(_app: Application) -> laravel::Result<(
     }))?;
     shadows::announce(ada).await?;
     let mails = mail::fake();
-    let streams = streams::fake().await;
+    let _streams = streams::fake().await;
     let envelope = streams::envelope(&UserRegistered { user_id: 42 })?;
 
     streams::receive(&envelope).await?;
@@ -41,14 +40,12 @@ async fn a_registration_is_welcomed_once(_app: Application) -> laravel::Result<(
 
     assert_eq!(Notification::query().count().await?, 1);
     mails.assert_queued_times::<Welcome>(1);
-    streams.assert_emitted_times::<MailSent>(1);
-    streams.assert_emitted_where::<MailSent>(|event| event.user_id == 42 && event.kind == "welcome");
 
     Ok(())
 }
 ```
 
-Le test livre deux fois la même annonce d'inscription. La protection `handle_once` de `send_welcome`
+Le test livre deux fois la même annonce d'inscription. L'intercepteur `HandleOnce` de `send_welcome`
 écarte la seconde livraison : une seule notification est créée et un seul mail est mis en file.
 
 ## Un événement émis
@@ -219,10 +216,16 @@ rpc::send(Grants { user_id: 42 })   ──────►   grants(&Grants { use
   oublié ne passe pas inaperçu.
 - `assert_sent`, `assert_not_sent`, `assert_sent_count` et `assert_nothing_sent` vérifient ce qui
   a été envoyé ; `sent()` rend les appels envoyés, avec leurs en-têtes.
-- Le réglage `RPC_CACHE_DRIVER` choisit le stockage des réponses conservées par `.remember` :
-  `memory` conserve les réponses dans l'application de test, `redis` utilise le Redis configuré.
-  Mettez `("RPC_CACHE_DRIVER", "memory")` dans `src/testing.rs`, à côté de `CACHE_STORE`, pour
-  que chaque test démarre avec un stockage de réponses vide.
+- Le faux ne garde aucune réponse : une réponse gardée vit dans le magasin de cache `distributed`.
+  `src/testing.rs` le remplace par le magasin en mémoire de Laravel, pour que chaque test démarre
+  avec un cache vide et sans Redis :
+
+  ```rust
+  // services/analytics/src/testing.rs, in configure()
+  .with_config(|config: &mut Config, _env: &Env| {
+      config.cache.add_store("distributed", StoreConfig::Memory);
+  })
+  ```
 
 `answer` accepte aussi une réponse fixe, une suite de réponses données dans l'ordre, ou un service
 en panne :

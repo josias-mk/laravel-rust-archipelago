@@ -20,8 +20,12 @@ Migrations run before startup: `./notifications migrate --force`.
 
 - **`RPC_SECRET`**: a service with another secret sees all its calls refused.
 - **`GATEWAY_SECRET`**: the gateway signs, the services check.
-- **`EVENT_STREAM_TRANSPORT_REDIS_URL`**: the stream travels there.
-- **`RPC_CACHE_URL`**: a data owner erases there the answers the others remember.
+- **The Redis of `EVENT_STREAM_TRANSPORT_REDIS_CONNECTION`**: the stream travels there.
+- **The Redis of `DISTRIBUTED_CACHE_CONNECTION`**: a data owner erases there the answers the others
+  remember, in the `distributed` cache store.
+
+Both settings name a Laravel Rust Redis connection, `default` by default. Every service points that
+connection to the same server and the same database.
 
 ## What must stay separate
 

@@ -47,10 +47,39 @@ pub struct Grants {
 
 The answer is the list of permission names, such as `["analytics.signups.read"]`.
 
-`IamClient` groups the shared functions that ask `iam`. The `grants` function sends the message and
-remembers the permission list for the following calls. The `forget_grants` function erases that list
-after a change of roles. The remembering choice thus stays in `iam`'s shared code, instead of being
-repeated in each caller:
+`IamClient` groups the shared functions that ask `iam`. `grants` sends the message and
+remembers the permission list for the following calls. `has_permission` tells whether a permission is
+in that same list: both functions read the same remembered answer. The client only reads; `iam`, which
+changes the roles, erases the answer (see [Remembering an answer](#remembering-an-answer)).
+
+`IamCacheKey` builds the keys under which callers remember `iam`'s answers. `iam` publishes it next to
+its messages, in `common`, so that the caller that remembers and `iam` that erases use the same key:
+
+```rust
+// common/src/iam/cache_key.rs
+pub struct IamCacheKey(String);
+
+impl IamCacheKey {
+    pub fn grants(user_id: i64) -> Self {
+        Self(format!("iam:grants:{user_id}"))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+```
+
+```rust
+// common/src/iam/mod.rs
+pub mod cache_key;
+pub mod events;
+pub mod rpc;
+pub mod services;
+pub mod shadows;
+
+pub use cache_key::IamCacheKey;
+```
 
 ```rust
 // common/src/iam/services/mod.rs
@@ -61,9 +90,10 @@ pub use iam_client::IamClient;
 
 ```rust
 // common/src/iam/services/iam_client.rs
-use laravel::time::ToSpan;
 use archipelago::rpc;
+use laravel::time::ToSpan;
 
+use crate::iam::IamCacheKey;
 use crate::iam::rpc::Grants;
 
 pub struct IamClient;
@@ -71,20 +101,14 @@ pub struct IamClient;
 impl IamClient {
     pub async fn grants(user_id: i64) -> laravel::Result<Vec<String>> {
         let grants = rpc::send(Grants { user_id })
-            // Cache for one week; iam invalidates the answer when the user's roles change.
-            .remember(Self::grants_key(user_id), 7.days())
+            .remember(IamCacheKey::grants(user_id).as_str(), 7.days())
             .await?;
 
         Ok(grants.unwrap_or_default())
     }
 
-    pub async fn forget_grants(user_id: i64) -> laravel::Result<()> {
-        rpc::forget(&Self::grants_key(user_id)).await
-    }
-
-    // One key per user stores the complete permission list.
-    fn grants_key(user_id: i64) -> String {
-        format!("iam:grants:{user_id}")
+    pub async fn has_permission(user_id: i64, permission: &str) -> laravel::Result<bool> {
+        Ok(Self::grants(user_id).await?.iter().any(|granted| granted == permission))
     }
 }
 ```
@@ -296,9 +320,7 @@ use laravel::auth::Access;
 use crate::iam::services::IamClient;
 
 pub async fn allows(user_id: i64, permission: &str) -> laravel::Result<Access> {
-    let grants = IamClient::grants(user_id).await?;
-
-    if grants.iter().any(|granted| granted == permission) {
+    if IamClient::has_permission(user_id, permission).await? {
         Ok(Access::allow())
     } else {
         Ok(Access::deny("Cette action demande une permission que vous n'avez pas."))
@@ -392,40 +414,49 @@ The secret is set with `GATEWAY_SECRET`, in each service's
 
 ## Remembering an answer
 
-`.remember(key, duration)` keeps an answer under the given key until the duration expires or the
-answer is erased. By default, the storage is the shared Redis. For `Grants`, Ada's following requests
-reuse the remembered list without calling `iam`. A missing answer (`None`) isn't remembered. An empty
-list is remembered: Ada stays without permission until that answer expires or is erased.
+With the `distributed-cache` feature, `.remember(key, duration)` returns the answer kept under the
+key, or sends the call, keeps the answer and returns it. The answer is kept in the type the message
+declares: the kept JSON is the call's. For `Grants`, Ada's following requests reuse the remembered
+list without calling `iam`. An empty list is remembered too: Ada stays without permission until that
+answer expires or is erased. A missing answer (`None`) isn't remembered. If the kept value no longer
+reads as the message's type, because a deploy changed that type, the call is sent again.
 
-When the validity period is in the answer itself, such as a token's expiry, use
-`.remember_until(key, duration)`: `duration` is a function that reads the answer and returns how long
-to keep it. A zero duration keeps nothing, and the call answers "nothing".
+The answer goes to the `distributed` cache store, which the package declares (see
+[The shared Redis](/en/understand/service#the-shared-redis)). Unlike Laravel's `redis` store, it
+doesn't write the application's prefix before the key: the `iam:grants:42` key is the same at
+`analytics`, which remembers, and at `iam`, which erases. To remember on another Redis connection than
+the store's, `.connection(name).remember(key, duration)`; the owner then erases with
+`archipelago::cache::on(name)?.forget(key)`.
 
 Remember what is read often and changes rarely. Don't remember what must be exact on every request: a
 token that was just revoked must stop working immediately.
 
-In this example, the code calling `IamClient::grants` writes the answer in the shared Redis. The
-`assign_role` action, at `iam`, knows when Ada's roles change: this action erases the answer that has
-become stale. On the next call to `grants`, the caller asks `iam` for the permissions again and
-remembers the new answer.
-
-The `IamClient::forget_grants` method uses the same key computation as `IamClient::grants`; placing it
-in the client avoids repeating that computation. The erasing stays triggered by the role assignment
-action, not by the applications that read permissions. This mechanism relies on the shared Redis:
-erasing an in-memory cache at `iam` wouldn't remove the answer remembered in memory by a caller.
+In this example, `analytics` remembers Ada's permission list under `IamCacheKey::grants(42)`. The
+`assign_role` action, at `iam`, knows when Ada's roles change: it gives the role through the `roles`
+relation of the `User` model, then erases the stale answer, under the same key. On the next call to
+`has_permission`, `analytics` asks `iam` for the permissions again and remembers the new answer.
 
 ```rust
 // services/iam/src/actions/assign_role.rs
-use common::iam::services::IamClient;
-use laravel::db::{self, values};
+use common::iam::IamCacheKey;
+use laravel::cache;
 
-pub async fn assign_role(user_id: i64, role_id: i64) -> laravel::Result<()> {
-    db::table("role_user")
-        .insert(values! { role_id: role_id, user_id: user_id })
+use crate::models::User;
+
+pub async fn assign_role(user: &User, role_id: i64) -> laravel::Result<()> {
+    user.roles().attach(role_id).await?;
+    cache::store("distributed")?
+        .forget(IamCacheKey::grants(user.id).as_str())
         .await?;
 
-    IamClient::forget_grants(user_id).await
+    Ok(())
 }
+```
+
+```rust
+// services/iam/src/models/user.rs, the relation to the roles, through the role_user table
+#[belongs_to_many]
+pub roles: BelongsToMany<Role>,
 ```
 
 ```rust
@@ -433,8 +464,8 @@ pub async fn assign_role(user_id: i64, role_id: i64) -> laravel::Result<()> {
 pub mod assign_role;
 ```
 
-Removing a role does the same. When a role's permissions change, `iam` calls
-`IamClient::forget_grants` for each user of that role, read from `role_user`.
+Removing a role does the same. When a role's permissions change, `iam` erases
+`IamCacheKey::grants` of each user of that role, read from `role_user`.
 
 ## Changing a message
 

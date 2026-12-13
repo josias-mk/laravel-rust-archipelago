@@ -80,7 +80,7 @@ application uses. For a system other than Redis or HTTP, such as NATS, see
 - **Transactional outbox, optional.** The event is written in the same transaction as the data it
   announces, and can be sent again if it was lost between the commit and the send.
 - **Protection against new deliveries.** The consumer, the component that receives events and runs
-  the handlers, remembers successful handling. With `direct`, the `handle_once` marker asks for this
+  the handlers, remembers successful handling. With `direct`, the `HandleOnce` interceptor asks for this
   record after the handler succeeds. With `inbox`, the consumer keeps received events in the
   database and commits the handling state with the handler's writes.
 - **Copy through events.** The owner announces each change, and those that keep a copy apply it on

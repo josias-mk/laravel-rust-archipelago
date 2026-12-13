@@ -11,7 +11,7 @@ d'`iam` et le Redis partagé pour les événements et les réponses conservées.
 
 ```toml
 # services/analytics/Cargo.toml, under [dependencies]
-laravel-archipelago = { version = "0.3", features = ["database"] }
+laravel-archipelago = { version = "0.3", features = ["database", "distributed-cache"] }
 laravel-archipelago-rpc-http = "0.3"
 laravel-archipelago-stream-transport-redis = "0.3"
 laravel-archipelago-stream-publisher-outbox = "0.3"
@@ -100,14 +100,27 @@ avoir à le joindre pour cela.
 
 ## Le Redis commun
 
-Le transport Redis ouvre la connexion définie par `EVENT_STREAM_TRANSPORT_REDIS_URL` pour les
-événements. Le stockage des réponses ouvre celle définie par `RPC_CACHE_URL` : `analytics` peut ainsi
-réutiliser une réponse et `iam` effacer cette réponse après un changement de rôles. Dans l'exemple,
-les deux réglages désignent le même Redis partagé. Ces connexions ne demandent aucune déclaration
-supplémentaire dans `src/config`.
+Le transport Redis fait passer les événements par la connexion Redis que nomme
+`EVENT_STREAM_TRANSPORT_REDIS_CONNECTION`. Les réponses gardées vont dans le magasin de cache
+`distributed`, que le paquet déclare avec l'option `distributed-cache` dans `Cargo.toml`
+(`features = ["database", "distributed-cache"]`), comme Laravel déclare son magasin `redis`.
+`analytics` y garde la liste des permissions d'Ada, et `iam` l'y efface après un changement de rôles.
 
-Ne réutilisez pas cette base pour les files de jobs : leurs clés n'ont aucun préfixe d'application,
-et un service exécuterait les jobs d'un autre.
+Ce magasin fonctionne comme le magasin `redis` de Laravel, sauf pour la clé : Laravel écrit devant
+chaque clé le préfixe de l'application, `CACHE_PREFIX`, et ce magasin le retire. `analytics` et
+`iam` lisent et effacent donc la même clé, `iam:grants:42`.
+
+Le magasin lit le nom de sa connexion Redis dans `DISTRIBUTED_CACHE_CONNECTION`, comme le magasin
+`redis` de Laravel lit `REDIS_CACHE_CONNECTION`. Sans cette variable, c'est
+`default`, la connexion que décrivent `REDIS_URL` et `REDIS_DB`. Dans l'exemple, `REDIS_URL` désigne
+le Redis partagé par les trois services, et `REDIS_DB=5` y choisit la base. Un service dont le Redis
+privé n'est pas le Redis commun ajoute une connexion dans `src/config/redis.rs`, comme le montre la
+page Redis de la documentation de Laravel Rust, puis donne son nom à
+`EVENT_STREAM_TRANSPORT_REDIS_CONNECTION` et à `DISTRIBUTED_CACHE_CONNECTION`.
+
+La connexion `default` sert aussi aux files de jobs sur Redis, car `REDIS_QUEUE_CONNECTION` vaut
+`default`. Un service qui met ses jobs sur Redis leur donne une autre connexion : les clés des files
+n'ont aucun préfixe d'application, et un service exécuterait les jobs d'un autre.
 
 ## L'environnement
 
@@ -123,8 +136,8 @@ RPC_SECRET=un-long-secret-partage
 GATEWAY_SECRET=un-autre-long-secret
 EVENT_STREAM_TRANSPORT_DRIVER=redis
 # Shared Redis for the event stream and cached RPC answers.
-EVENT_STREAM_TRANSPORT_REDIS_URL=redis://127.0.0.1:6379/5
-RPC_CACHE_URL=redis://127.0.0.1:6379/5
+REDIS_URL=redis://127.0.0.1:6379
+REDIS_DB=5
 EVENT_STREAM_CONSUMER_ON_FAILURE=defer
 ```
 

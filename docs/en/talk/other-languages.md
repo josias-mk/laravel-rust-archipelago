@@ -583,13 +583,16 @@ A program can be the owner of a copy. It announces each change:
 ```
 
 `source` is the original table, `key` the row's identifier, and `attributes` the copied columns. A
-deletion is announced with a `deleted_at` among the attributes.
+deletion adds, next to `attributes`, a `deleted_at` field: the date of the deletion, used to ignore an
+older announcement that arrives after it.
 
 ## Remembered answers
 
-Remembered answers are stored in the shared Redis, as JSON. The function that sends the call chooses a
-key; the package adds the value of `RPC_CACHE_PREFIX` at the start of that key. An action that changes
-the data erases the matching answer to force a new read:
+Remembered answers are stored in the shared Redis, as JSON of the message's answer type, by the
+`distributed` cache store.
+The function that sends the call chooses a key; the store writes it as is, after
+`DISTRIBUTED_CACHE_PREFIX`, empty by default. An action that changes the data erases the matching
+answer to force a new read:
 
 ```
 GET iam:user:42   →   {"id":42,"name":"Ada"}

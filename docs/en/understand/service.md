@@ -11,7 +11,7 @@ and the shared Redis for events and remembered answers.
 
 ```toml
 # services/analytics/Cargo.toml, under [dependencies]
-laravel-archipelago = { version = "0.3", features = ["database"] }
+laravel-archipelago = { version = "0.3", features = ["database", "distributed-cache"] }
 laravel-archipelago-rpc-http = "0.3"
 laravel-archipelago-stream-transport-redis = "0.3"
 laravel-archipelago-stream-publisher-outbox = "0.3"
@@ -100,13 +100,27 @@ reach it for that.
 
 ## The shared Redis
 
-The Redis transport opens the connection defined by `EVENT_STREAM_TRANSPORT_REDIS_URL` for events.
-Answer storage opens the one defined by `RPC_CACHE_URL`: `analytics` can then reuse an answer, and
-`iam` can erase that answer after a change of roles. In the example, both settings point to the same
-shared Redis. These connections need no further declaration in `src/config`.
+The Redis transport carries events over the Redis connection that
+`EVENT_STREAM_TRANSPORT_REDIS_CONNECTION` names. Remembered answers go to the `distributed` cache
+store, which the package declares with the `distributed-cache` feature in `Cargo.toml`
+(`features = ["database", "distributed-cache"]`), as Laravel declares its `redis` store. `analytics`
+keeps Ada's permission list there, and `iam` erases it there after a change of roles.
 
-Don't reuse this database for job queues: their keys have no application prefix, and one service
-would run another's jobs.
+That store works like Laravel's `redis` store, except for the key: Laravel writes the application's
+prefix, `CACHE_PREFIX`, before every key, and this store takes it off. `analytics` and `iam` therefore
+read and erase the same key, `iam:grants:42`.
+
+The store reads its Redis connection's name in `DISTRIBUTED_CACHE_CONNECTION`, as Laravel's `redis`
+store reads `REDIS_CACHE_CONNECTION`. Without that variable, it's `default`, the
+connection that `REDIS_URL` and `REDIS_DB` describe. In the example, `REDIS_URL` points to the Redis
+shared by the three services, and `REDIS_DB=5` picks the database there. A service whose private
+Redis isn't the shared one adds a connection in `src/config/redis.rs`, as the Redis page of the
+Laravel Rust documentation shows, then gives its name to `EVENT_STREAM_TRANSPORT_REDIS_CONNECTION` and
+to `DISTRIBUTED_CACHE_CONNECTION`.
+
+The `default` connection also serves job queues on Redis, since `REDIS_QUEUE_CONNECTION` is
+`default`. A service that puts its jobs on Redis gives them another connection: queue keys have no
+application prefix, and one service would run another's jobs.
 
 ## The environment
 
@@ -122,8 +136,8 @@ RPC_SECRET=un-long-secret-partage
 GATEWAY_SECRET=un-autre-long-secret
 EVENT_STREAM_TRANSPORT_DRIVER=redis
 # Shared Redis for the event stream and cached RPC answers.
-EVENT_STREAM_TRANSPORT_REDIS_URL=redis://127.0.0.1:6379/5
-RPC_CACHE_URL=redis://127.0.0.1:6379/5
+REDIS_URL=redis://127.0.0.1:6379
+REDIS_DB=5
 EVENT_STREAM_CONSUMER_ON_FAILURE=defer
 ```
 

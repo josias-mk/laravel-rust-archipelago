@@ -52,8 +52,8 @@ fn stream_maintenance(schedule: &mut Schedule) {
 
 L'outbox ne demande aucune commande de nettoyage : le publisher supprime les lignes dont l'envoi est confirmé.
 `stream:prune-consumptions` garde les lignes `EVENT_STREAM_CONSUMER_HANDLE_ONCE_TIME` (7 jours) :
-au-delà, un événement relu serait traité de nouveau. Avec `direct`, les traitements `handle_once`
-gardés par le transport expirent d'eux-mêmes après la même durée.
+au-delà, un événement relu serait traité de nouveau. Avec `direct`, les réussites de `HandleOnce`
+gardées par le transport expirent d'elles-mêmes après la même durée.
 `stream:trim` ne retire que ce que tous les services qui lisent le flux ont confirmé, et rien
 après `--until` ou `--hours` (la date de la tâche, lue à chaque passage) : `--hours=168` garde 7 jours, ce que `stream:replay` peut relire. Redis ne connaît un service qu'à son premier
 `stream:consume` : `--services` nomme les services qui lisent le flux, et `stream:trim` ne retire rien
@@ -71,25 +71,24 @@ options absentes, puis les réglages de l'application :
 // services/notifications/src/handlers/send_welcome.rs, with failure settings
 use common::iam::events::UserRegistered;
 use common::iam::shadows::UserShadow;
-use common::notifications::events::MailSent;
 use laravel::model::create;
 use laravel::{db, mail};
 use laravel::time::ToSpan;
-use archipelago::stream::{Event, stream_handler};
+use archipelago::stream::{HandleOnce, stream_handler};
 
 use crate::mail::Welcome;
-use crate::models::Notification;
+use crate::models::{Notification, NotificationType};
 
-// The table allows another row for Ada; handle_once filters repeated deliveries.
-#[stream_handler(handle_once, tries = 3, backoff = [10.seconds(), 1.minutes()], on_failure = defer)]
+// The table allows another row for Ada; HandleOnce filters repeated deliveries.
+#[stream_handler(tries = 3, backoff = [10.seconds(), 1.minutes()], on_failure = defer, interceptors = [HandleOnce])]
 pub async fn send_welcome(event: UserRegistered) -> laravel::Result<()> {
     let user = UserShadow::find_or_fail(event.user_id).await?;
 
-    // The row, queued mail and event commit together.
+    // The row and the queued mail commit together.
     db::transaction(async |_tx| {
-        let notification = create!(Notification {
+        create!(Notification {
             user_id: user.id,
-            kind: "welcome",
+            r#type: NotificationType::Welcome,
         })
         .await?;
 
@@ -97,14 +96,6 @@ pub async fn send_welcome(event: UserRegistered) -> laravel::Result<()> {
         mail::to(&user.email)
             .queue(Welcome { name: user.name.clone(), locale: user.locale.clone() })
             .await?;
-
-        MailSent {
-            notification_id: notification.id,
-            user_id: user.id,
-            kind: notification.kind,
-        }
-        .emit()
-        .await?;
 
         Ok(())
     })
@@ -232,8 +223,8 @@ corrigé :
 ```
 
 La commande lit une tranche du flux et la donne aux handlers du service. La position du service ne
-bouge pas et les nouveaux événements continuent d'être traités. Un handler `handle_once` ignore ce
-qu'il a déjà traité ; les autres sont exécutés de nouveau, et doivent le supporter.
+bouge pas et les nouveaux événements continuent d'être traités. Un handler avec l'intercepteur
+`HandleOnce` ignore ce qu'il a déjà traité ; les autres sont exécutés de nouveau, et doivent le supporter.
 
 ## Voir où en est le service
 

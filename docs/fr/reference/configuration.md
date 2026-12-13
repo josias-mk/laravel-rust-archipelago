@@ -17,15 +17,12 @@ une liste de durées par `_TIMES`, un nombre par `_COUNT`, et le nombre d'élém
 demande à la fois par le nom de l'opération suivi de `_SIZE` (`PULL_SIZE`, `READ_SIZE`, `PUSH_SIZE`,
 `ANNOUNCE_SIZE`).
 
-### Appels et réponses conservées
+### Appels
 
 | Variable | Défaut | Rôle |
 |---|---|---|
 | `SERVICE_NAME` | obligatoire | nom du service |
 | `RPC_DRIVER` | `http` | pilote des appels |
-| `RPC_CACHE_DRIVER` | `redis` | stockage des réponses : Redis partagé ou mémoire de l'application |
-| `RPC_CACHE_URL` | vide | avec `redis` : adresse du Redis commun ; sans elle, le premier `.remember` échoue |
-| `RPC_CACHE_PREFIX` | vide | début des clés des réponses conservées |
 | `RPC_TIMEOUT` | 2 s | attente maximale d'une réponse |
 | `RPC_BREAKER_FAILURE_COUNT` | 5 | échecs de suite avant la mise à l'écart d'un service |
 | `RPC_BREAKER_OPEN_TIME` | 10 s | durée de la mise à l'écart |
@@ -34,6 +31,16 @@ demande à la fois par le nom de l'opération suivi de `_SIZE` (`PULL_SIZE`, `RE
 `RetryGuard` refuse les appels dont l'identifiant a déjà été accepté. Avec le transport HTTP, la durée
 de mémorisation doit couvrir au moins le double de `RPC_HTTP_SIGNATURE_TTL`, le réglage de validité
 des signatures. Une durée plus courte empêche le démarrage de l'application.
+
+### Cache distribué (option `distributed-cache`)
+
+Lues au démarrage pour le magasin de cache `distributed`, que le paquet déclare. Une autre connexion
+se choisit à l'appel, avec `.connection(nom).remember(…)` et `archipelago::cache::on(nom)`.
+
+| Variable | Défaut | Rôle |
+|---|---|---|
+| `DISTRIBUTED_CACHE_CONNECTION` | `default` | connexion Redis de Laravel Rust, la même chez tous les services |
+| `DISTRIBUTED_CACHE_PREFIX` | vide | début de toutes les clés du magasin, le même chez tous les services |
 
 ### Transport et réception des événements
 
@@ -45,7 +52,7 @@ des signatures. Une durée plus courte empêche le démarrage de l'application.
 | `EVENT_STREAM_CONSUMER_TAKEOVER_TIME` | 60 s | délai avant qu'un autre processus reprenne ce qu'un processus arrêté tenait |
 | `EVENT_STREAM_CONSUMER_HEARTBEAT_TIME` | 20 s | intervalle de renouvellement ou de vérification des réservations |
 | `EVENT_STREAM_CONSUMER_SINGLE_ACTIVE` | `false` | un seul processus du service lit à la fois |
-| `EVENT_STREAM_CONSUMER_HANDLE_ONCE_TIME` | 7 jours | conservation des réussites `handle_once` et des lignes d'inbox traitées |
+| `EVENT_STREAM_CONSUMER_HANDLE_ONCE_TIME` | 7 jours | conservation des réussites gardées par `HandleOnce` et des lignes d'inbox traitées |
 | `EVENT_STREAM_CONSUMER_ON_FAILURE` | `block` | conduite quand un handler a épuisé ses essais : `block`, `skip` ou `defer` |
 | `EVENT_STREAM_CONSUMER_BACKOFF_TIMES` | `2,4,8,16,32,60` | secondes d'attente avant chaque nouvel essai d'un handler, et après chaque erreur de lecture du flux ; la dernière se répète |
 | `EVENT_STREAM_CONSUMER_DRIVER` | `direct` | réception directe ou réception avec stockage `inbox` |
@@ -64,12 +71,12 @@ d'une réservation, le transport vérifie au même intervalle si la lecture est 
 | `EVENT_STREAM_PUBLISHER_OUTBOX_PUSH_SIZE` | 100 | `outbox` : lignes de l'outbox d'un flux que chaque envoi prend |
 | `EVENT_STREAM_PUBLISHER_OUTBOX_BACKOFF_TIMES` | `2,4,8,16,32,60` | `outbox` : secondes d'attente avant de renvoyer un événement qui n'est pas parti, et après chaque erreur de lecture de l'outbox ; la dernière se répète |
 | `EVENT_STREAM_PUBLISHER_OUTBOX_RELAY_DRIVER` | `database` | `outbox` : où les `stream:publish` d'un service notent lequel envoie chaque flux : `database` (la table `event_stream_publication_relays`) ou `redis` |
-| `EVENT_STREAM_PUBLISHER_OUTBOX_RELAY_REDIS_URL` | vide | adresse Redis des réservations de reprise |
+| `EVENT_STREAM_PUBLISHER_OUTBOX_RELAY_REDIS_CONNECTION` | `default` | connexion Redis de Laravel Rust des réservations de reprise |
 | `EVENT_STREAM_PUBLISHER_OUTBOX_TIMEOUT` | 30 s | attente maximale de la réponse du transport pour un lot |
 
-Avec les réservations de reprise sur Redis, `EVENT_STREAM_PUBLISHER_OUTBOX_RELAY_REDIS_URL` doit
-désigner le Redis commun aux instances de la même application. Sans cette adresse, l'application ne
-démarre pas. Une clé réserve chaque flux à un processus : `stream:{stream}:{service}:relay`. Le début
+Avec les réservations de reprise sur Redis, `EVENT_STREAM_PUBLISHER_OUTBOX_RELAY_REDIS_CONNECTION`
+nomme une connexion vers le Redis commun aux instances de la même application. Si aucune connexion ne
+porte ce nom, l'application ne démarre pas. Une clé réserve chaque flux à un processus : `stream:{stream}:{service}:relay`. Le début
 de la clé suit `EVENT_STREAM_TRANSPORT_REDIS_PREFIX`.
 
 Après un dépassement de `EVENT_STREAM_PUBLISHER_OUTBOX_TIMEOUT`, le publisher conserve les événements
@@ -97,8 +104,8 @@ non confirmés pour réessayer l'envoi. La réservation d'un événement ou d'un
   service ; avec `skip` et `defer`, ils s'arrêtent après `tries` (1 par défaut). Une valeur illisible
   empêche le service de démarrer ; de même pour `EVENT_STREAM_PUBLISHER_OUTBOX_BACKOFF_TIMES`.
 - **`EVENT_STREAM_CONSUMER_DRIVER=direct`** traite chaque événement dès qu'il le tire, puis le confirme :
-  le transport le garde entre-temps, rien ne se perd. Ses échecs `defer` et ses traitements
-  `handle_once` sont gardés par le transport. `inbox` écrit d'abord l'événement dans la table du service ;
+  le transport le garde entre-temps, rien ne se perd. Ses échecs `defer` et les réussites
+  de `HandleOnce` sont gardés par le transport. `inbox` écrit d'abord l'événement dans la table du service ;
   il vient de la bibliothèque `laravel-archipelago-stream-consumer-inbox`. Un consumer choisi mais non
   enregistré empêche le service de démarrer.
 - **`EVENT_STREAM_CONSUMER_WAIT_TIME`**, **`EVENT_STREAM_CONSUMER_PULL_SIZE`**,
@@ -230,8 +237,8 @@ Un champ qui désigne autre chose que la ligne commence par le nom de cette chos
 `stream_name`) ; une date finit par `_at`, un nombre par `_count`. Le JSON de l'enveloppe, lui, garde
 ses propres noms (`id`, `name`, `stream`…).
 
-Avec `direct`, le service n'a aucune table de réception : ses échecs `defer` et ses traitements
-`handle_once` sont gardés par le transport. Chez Redis, un échec garde les champs `handler_name`,
+Avec `direct`, le service n'a aucune table de réception : ses échecs `defer` et les réussites
+de `HandleOnce` sont gardés par le transport. Chez Redis, un échec garde les champs `handler_name`,
 `envelope`, `last_error`, `failure_count`, `first_failed_at`, `last_failed_at` ; un deuxième échec du
 même handler sur le même événement ajoute un à `failure_count`.
 

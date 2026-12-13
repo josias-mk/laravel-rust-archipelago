@@ -17,15 +17,12 @@ of durations with `_TIMES`, a number with `_COUNT`, and the number of items an o
 time with the operation's name followed by `_SIZE` (`PULL_SIZE`, `READ_SIZE`, `PUSH_SIZE`,
 `ANNOUNCE_SIZE`).
 
-### Calls and remembered answers
+### Calls
 
 | Variable | Default | Role |
 |---|---|---|
 | `SERVICE_NAME` | required | the service's name |
 | `RPC_DRIVER` | `http` | call driver |
-| `RPC_CACHE_DRIVER` | `redis` | answer storage: shared Redis or the application's memory |
-| `RPC_CACHE_URL` | empty | with `redis`: address of the shared Redis; without it, the first `.remember` fails |
-| `RPC_CACHE_PREFIX` | empty | start of the remembered answers' keys |
 | `RPC_TIMEOUT` | 2 s | longest wait for an answer |
 | `RPC_BREAKER_FAILURE_COUNT` | 5 | failures in a row before a service is put aside |
 | `RPC_BREAKER_OPEN_TIME` | 10 s | how long it is put aside |
@@ -34,6 +31,16 @@ time with the operation's name followed by `_SIZE` (`PULL_SIZE`, `READ_SIZE`, `P
 `RetryGuard` refuses the calls whose identifier was already accepted. With the HTTP transport, the
 remembering duration must cover at least twice `RPC_HTTP_SIGNATURE_TTL`, the signature validity
 setting. A shorter duration stops the application from starting.
+
+### Distributed cache (`distributed-cache` feature)
+
+Read at startup for the `distributed` cache store the package declares. Another connection is chosen
+at the call, with `.connection(name).remember(…)` and `archipelago::cache::on(name)`.
+
+| Variable | Default | Role |
+|---|---|---|
+| `DISTRIBUTED_CACHE_CONNECTION` | `default` | Laravel Rust Redis connection, the same in every service |
+| `DISTRIBUTED_CACHE_PREFIX` | empty | start of every key of the store, the same in every service |
 
 ### Event transport and receiving
 
@@ -45,7 +52,7 @@ setting. A shorter duration stops the application from starting.
 | `EVENT_STREAM_CONSUMER_TAKEOVER_TIME` | 60 s | delay before another process takes over what a stopped process held |
 | `EVENT_STREAM_CONSUMER_HEARTBEAT_TIME` | 20 s | interval for renewing or checking reservations |
 | `EVENT_STREAM_CONSUMER_SINGLE_ACTIVE` | `false` | only one process of the service reads at a time |
-| `EVENT_STREAM_CONSUMER_HANDLE_ONCE_TIME` | 7 days | how long `handle_once` successes and handled inbox rows are kept |
+| `EVENT_STREAM_CONSUMER_HANDLE_ONCE_TIME` | 7 days | how long `HandleOnce` successes and handled inbox rows are kept |
 | `EVENT_STREAM_CONSUMER_ON_FAILURE` | `block` | course when a handler has used up its tries: `block`, `skip` or `defer` |
 | `EVENT_STREAM_CONSUMER_BACKOFF_TIMES` | `2,4,8,16,32,60` | seconds to wait before each new try of a handler, and after each stream reading error; the last one repeats |
 | `EVENT_STREAM_CONSUMER_DRIVER` | `direct` | direct receiving or receiving with `inbox` storage |
@@ -64,12 +71,12 @@ reservation, the transport checks at the same interval whether reading is availa
 | `EVENT_STREAM_PUBLISHER_OUTBOX_PUSH_SIZE` | 100 | `outbox`: rows of a stream's outbox each send takes |
 | `EVENT_STREAM_PUBLISHER_OUTBOX_BACKOFF_TIMES` | `2,4,8,16,32,60` | `outbox`: seconds to wait before sending again an event that didn't leave, and after each outbox reading error; the last one repeats |
 | `EVENT_STREAM_PUBLISHER_OUTBOX_RELAY_DRIVER` | `database` | `outbox`: where a service's `stream:publish` processes note which one sends each stream: `database` (the `event_stream_publication_relays` table) or `redis` |
-| `EVENT_STREAM_PUBLISHER_OUTBOX_RELAY_REDIS_URL` | empty | Redis address of the resumption reservations |
+| `EVENT_STREAM_PUBLISHER_OUTBOX_RELAY_REDIS_CONNECTION` | `default` | Laravel Rust Redis connection of the resumption reservations |
 | `EVENT_STREAM_PUBLISHER_OUTBOX_TIMEOUT` | 30 s | longest wait for the transport's answer for a batch |
 
-With the resumption reservations on Redis, `EVENT_STREAM_PUBLISHER_OUTBOX_RELAY_REDIS_URL` must point to
-the Redis shared by the instances of the same application. Without this address, the application
-doesn't start. One key reserves each stream for one process: `stream:{stream}:{service}:relay`. The
+With the resumption reservations on Redis, `EVENT_STREAM_PUBLISHER_OUTBOX_RELAY_REDIS_CONNECTION`
+names a connection to the Redis shared by the instances of the same application. If no connection has
+that name, the application doesn't start. One key reserves each stream for one process: `stream:{stream}:{service}:relay`. The
 start of the key follows `EVENT_STREAM_TRANSPORT_REDIS_PREFIX`.
 
 After `EVENT_STREAM_PUBLISHER_OUTBOX_TIMEOUT` is exceeded, the publisher keeps the unconfirmed events to
@@ -96,8 +103,8 @@ most after twice this duration without renewal.
   with `skip` and `defer`, they stop after `tries` (1 by default). An unreadable value stops the service
   from starting; likewise for `EVENT_STREAM_PUBLISHER_OUTBOX_BACKOFF_TIMES`.
 - **`EVENT_STREAM_CONSUMER_DRIVER=direct`** handles each event as soon as it pulls it, then confirms it:
-  the transport keeps it in between, nothing is lost. Its `defer` failures and its `handle_once`
-  handlings are kept by the transport. `inbox` first writes the event in the service's table; it comes
+  the transport keeps it in between, nothing is lost. Its `defer` failures and the `HandleOnce`
+  successes are kept by the transport. `inbox` first writes the event in the service's table; it comes
   from the `laravel-archipelago-stream-consumer-inbox` library. A consumer chosen but not registered
   stops the service from starting.
 - **`EVENT_STREAM_CONSUMER_WAIT_TIME`**, **`EVENT_STREAM_CONSUMER_PULL_SIZE`**,
@@ -226,7 +233,7 @@ A field that names something other than the row starts with that thing's name (`
 `stream_name`); a date ends with `_at`, a number with `_count`. The envelope's JSON keeps its own names
 (`id`, `name`, `stream`…).
 
-With `direct`, the service has no receiving table: its `defer` failures and its `handle_once` handlings
+With `direct`, the service has no receiving table: its `defer` failures and the `HandleOnce` successes
 are kept by the transport. At Redis, a failure keeps the fields `handler_name`, `envelope`,
 `last_error`, `failure_count`, `first_failed_at`, `last_failed_at`; a second failure of the same handler
 on the same event adds one to `failure_count`.

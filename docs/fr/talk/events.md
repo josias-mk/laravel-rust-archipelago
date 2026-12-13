@@ -435,8 +435,8 @@ L'ordre d'un flux est gardé dans un même processus : un événement raté reti
 
 Si `stream:publish` ne tourne pas, ce qu'un processus mort a laissé ne part pas : `stream:monitor`
 l'affiche dans les publications en attente. Si un processus s'arrête entre l'envoi et la mise à jour de
-la ligne, l'événement repart une seconde fois avec le même `id` dans son enveloppe : un handler
-`handle_once` l'ignore, les autres doivent supporter de le recevoir deux fois.
+la ligne, l'événement repart une seconde fois avec le même `id` dans son enveloppe : un handler avec
+l'intercepteur `HandleOnce` l'ignore, les autres doivent supporter de le recevoir deux fois.
 
 **`direct`** envoie l'événement juste après le commit, sans outbox, comme laravel-streamer. Il ne
 demande ni table, ni `stream:publish`. Mais si le processus s'arrête ou si le transport ne répond pas
@@ -453,14 +453,18 @@ Le consumer est le composant qui reçoit les événements et lance les handlers.
 `EVENT_STREAM_CONSUMER_DRIVER` choisit la réception `direct` par défaut, ou `inbox` avec stockage en
 base. Ces consumers mémorisent la réussite à des moments différents :
 
-- **`direct`**, avec la marque `#[stream_handler(handle_once)]`, demande au transport si le handler a
-  déjà réussi pour cet événement. Sans réussite enregistrée, le consumer lance le handler puis
-  demande au transport de mémoriser le résultat. `EVENT_STREAM_CONSUMER_HANDLE_ONCE_TIME` fixe la
+- **`direct`**, avec l'intercepteur `#[stream_handler(interceptors = [HandleOnce])]`, demande au
+  transport si le handler a déjà réussi pour cet événement. Sans réussite enregistrée, l'intercepteur
+  laisse le handler s'exécuter puis demande au transport de mémoriser le résultat. `EVENT_STREAM_CONSUMER_HANDLE_ONCE_TIME` fixe la
   durée de conservation, à 7 jours par défaut. Avec Redis, la réussite est stockée sous la clé
   `stream:{stream}:{service}:consumptions:{event_id}:{handler}`.
 - **`inbox`** écrit une ligne par événement et par handler à l'arrivée. Le consumer valide les
   écritures du handler et l'état « traité » dans la même transaction. Une nouvelle livraison retrouve
-  la ligne déjà traitée, sans exiger la marque `handle_once`.
+  la ligne déjà traitée, sans exiger l'intercepteur `HandleOnce`.
+
+Le paquet enregistre chaque réussite et chaque échec sous le nom du handler : par défaut, le chemin de
+la fonction, comme `app::handlers::send_welcome::send_welcome`. Déplacer ou renommer la fonction change
+ce nom. `#[stream_handler(name = "notifications.send_welcome")]` donne un nom qui ne change pas.
 
 ```
 consumer direct          handler send_welcome        transport Redis
@@ -566,7 +570,7 @@ Pour mesurer seulement `send_welcome`, la fonction porte la marque
 déclarés sur la fonction. Si un essai échoue, l'interception `handling` est exécutée de nouveau à
 l'essai suivant. Les intercepteurs tournent aussi avec
 [le fake des tests](/fr/run/testing) : `emitting` et `publishing` à l'émission, `receiving` et
-`handling` avec `streams::receive`. `handle_once` n'est pas un intercepteur : le consumer s'en charge.
+`handling` avec `streams::receive`.
 
 ## Traiter en tâche de fond
 
@@ -577,7 +581,7 @@ un processus `queue:work` effectue ensuite l'envoi du mail.
 
 La réussite de `send_welcome` signifie que le mail a été mis en file, pas que le destinataire a reçu
 le mail. Après la mise en file, les erreurs d'envoi suivent les règles de la file Laravel Rust.
-Les essais du handler et sa protection `handle_once` concernent la préparation et la mise en file,
+Les essais du handler et son intercepteur `HandleOnce` concernent la préparation et la mise en file,
 pas l'exécution ultérieure du mail.
 
 ## Faire évoluer un événement

@@ -83,7 +83,7 @@ les bibliothèques utilisées par votre application. Pour un autre système que 
 - **Boîte d'envoi transactionnelle, en option.** L'événement est écrit dans la même transaction que
   les données qu'il annonce, et peut être renvoyé s'il s'est perdu entre la validation et l'envoi.
 - **Protection contre les nouvelles livraisons.** Le consumer, le composant qui reçoit les événements
-  et lance les handlers, mémorise les traitements réussis. Avec `direct`, la marque `handle_once`
+  et lance les handlers, mémorise les traitements réussis. Avec `direct`, l'intercepteur `HandleOnce`
   demande cette mémorisation après la réussite du handler. Avec `inbox`, le consumer conserve les
   événements reçus en base et valide l'état du traitement avec les écritures du handler.
 - **Copie par événements.** Le propriétaire annonce chaque changement, et ceux qui gardent une copie

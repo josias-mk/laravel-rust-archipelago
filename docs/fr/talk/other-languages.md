@@ -584,13 +584,15 @@ Un programme peut être le propriétaire d'une copie. Il annonce chaque changeme
 ```
 
 `source` est la table d'origine, `key` l'identifiant de la ligne et `attributes` les colonnes
-copiées. Une suppression s'annonce avec un `deleted_at` parmi les attributs.
+copiées. Une suppression ajoute, à côté de `attributes`, un champ `deleted_at` : la date de la
+suppression, qui sert à ignorer une annonce plus ancienne arrivée après elle.
 
 ## Les réponses gardées
 
-Les réponses conservées sont stockées dans le Redis commun, en JSON. La fonction qui envoie l'appel
-choisit une clé ; le paquet ajoute la valeur de `RPC_CACHE_PREFIX` au début de cette clé. Une action
-qui modifie la donnée efface la réponse correspondante pour forcer une nouvelle lecture :
+Les réponses conservées sont stockées dans le Redis commun, en JSON du type de réponse du message,
+par le magasin de cache `distributed`. La fonction qui envoie l'appel choisit une clé ; le magasin l'écrit
+telle quelle, précédée de `DISTRIBUTED_CACHE_PREFIX`, vide par défaut. Une action qui modifie la
+donnée efface la réponse correspondante pour forcer une nouvelle lecture :
 
 ```
 GET iam:user:42   →   {"id":42,"name":"Ada"}

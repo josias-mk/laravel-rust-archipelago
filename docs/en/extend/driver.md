@@ -201,7 +201,7 @@ async fn record_handled(&self, service: &str, envelope: &Envelope, handler: &str
 | `skip_oldest`, `skip_until` | `stream:skip` | the command fails |
 | `status` | `stream:monitor` | the service's lag shows as unknown |
 | `record_failure`, `failures`, `forget_failure`, `retry_failure` | `defer` with `direct`, and the failure commands | a `defer` failure isn't kept: the event comes back, as with `block` |
-| `was_handled`, `record_handled` | `handle_once` with `direct` | the handler fails on every delivery |
+| `was_handled`, `record_handled` | the `HandleOnce` interceptor | the handler fails on every delivery |
 | `read` | `stream:replay`, `stream:export` | the command fails |
 | `trim` | `stream:trim`, `stream:export --trim` | the command fails |
 
@@ -223,7 +223,7 @@ to the event. If the failure was already retried or deleted, `retry_failure` ans
 simultaneous commands must not prepare two retries of the same failure.
 
 Your `record_handled` method keeps the success of a function for the `ttl` duration, given by the
-consumer for the `handle_once` protection against double handling.
+`HandleOnce` interceptor against double handling.
 
 `read` with `range.acknowledged` and `trim` both stop before the first event that one of the services
 reading the stream hasn't confirmed; `range.until` and `until` only make them stop earlier. The driver
@@ -851,7 +851,7 @@ pub trait Consumer: Send + Sync + 'static {
 
 | Consumer | Provided by | What it does |
 |---|---|---|
-| `direct` | the core, default | handles each event as soon as it pulls it, then confirms it; its failures and its `handle_once` successes are kept by the transport |
+| `direct` | the core, default | handles each event as soon as it pulls it, then confirms it; its failures and the `HandleOnce` successes are kept by the transport |
 | `inbox` | `laravel-archipelago-stream-consumer-inbox` | writes the event in its table on arrival, confirms it, handles it; the row turns to done in the handler's transaction |
 
 A consumer runs the service's handlers through the `archipelago::stream::handling` module,
@@ -867,5 +867,5 @@ which `direct` and `inbox` both use:
 | `handler.options(&envelope)` | its `HandlerOptions`: its own, then the stream's, then the service's |
 | `handler.run(&envelope)` | one try, wrapped in the service's interceptors then its own |
 
-The consumer applies `tries`, `backoff`, `on_failure` and `handle_once` itself: `HandlerOptions` gives
+The consumer applies `tries`, `backoff` and `on_failure` itself: `HandlerOptions` gives
 them already resolved by `tries()`, `backoff()` and `on_failure()`.

@@ -160,7 +160,7 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
         .create("notifications", |table| {
             table.id();
             table.big_integer("user_id").index();
-            table.string("kind");
+            table.string("type");
             table.timestamps();
         })
         .await
@@ -170,13 +170,21 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
 ```rust
 // services/notifications/src/models/notification.rs
 use laravel::model::model;
+use laravel::prelude::*;
 use laravel::time::Timestamp;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum NotificationType {
+    Welcome,
+}
 
 #[model]
 pub struct Notification {
     pub id: i64,
     pub user_id: i64,
-    pub kind: String,
+    pub r#type: NotificationType,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -233,52 +241,27 @@ impl Mailable for Welcome {
 The mail goes out in the language Ada had when she signed up: `iam` noted it and sends it with the
 copy, like her name and address.
 
-`notifications` in turn announces that the mail was handed to the queue. The event is a contract: it
-goes in its folder of [`common`](/en/talk/common#the-library), `common/src/notifications`.
-
-```rust
-// common/src/notifications/events/mod.rs
-mod mail_sent;
-
-pub use mail_sent::MailSent;
-```
-
-```rust
-// common/src/notifications/events/mail_sent.rs
-use archipelago::stream::Event;
-use serde::{Deserialize, Serialize};
-
-#[derive(Event, Clone, Serialize, Deserialize)]
-#[event(name = "notifications.mail.sent")]
-pub struct MailSent {
-    pub notification_id: i64,
-    pub user_id: i64,
-    pub kind: String,
-}
-```
-
 ```rust
 // services/notifications/src/handlers/send_welcome.rs
 use common::iam::events::UserRegistered;
 use common::iam::shadows::UserShadow;
-use common::notifications::events::MailSent;
 use laravel::model::create;
 use laravel::{db, mail};
-use archipelago::stream::{Event, stream_handler};
+use archipelago::stream::{HandleOnce, stream_handler};
 
 use crate::mail::Welcome;
-use crate::models::Notification;
+use crate::models::{Notification, NotificationType};
 
-// The table allows another row for Ada; handle_once filters repeated deliveries.
-#[stream_handler(handle_once)]
+// The table allows another row for Ada; HandleOnce filters repeated deliveries.
+#[stream_handler(interceptors = [HandleOnce])]
 pub async fn send_welcome(event: UserRegistered) -> laravel::Result<()> {
     let user = UserShadow::find_or_fail(event.user_id).await?;
 
-    // The row, queued mail and event commit together.
+    // The row and the queued mail commit together.
     db::transaction(async |_tx| {
-        let notification = create!(Notification {
+        create!(Notification {
             user_id: user.id,
-            kind: "welcome",
+            r#type: NotificationType::Welcome,
         })
         .await?;
 
@@ -286,14 +269,6 @@ pub async fn send_welcome(event: UserRegistered) -> laravel::Result<()> {
         mail::to(&user.email)
             .queue(Welcome { name: user.name.clone(), locale: user.locale.clone() })
             .await?;
-
-        MailSent {
-            notification_id: notification.id,
-            user_id: user.id,
-            kind: notification.kind,
-        }
-        .emit()
-        .await?;
 
         Ok(())
     })

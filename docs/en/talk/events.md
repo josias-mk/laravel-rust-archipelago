@@ -432,8 +432,8 @@ its tables.
 
 If `stream:publish` isn't running, what a dead process left behind doesn't leave: `stream:monitor`
 shows it among the pending publications. If a process stops between the send and the row's update,
-the event goes out a second time with the same `id` in its envelope: a `handle_once` handler ignores
-it, the others must cope with receiving it twice.
+the event goes out a second time with the same `id` in its envelope: a handler behind the
+`HandleOnce` interceptor ignores it, the others must cope with receiving it twice.
 
 **`direct`** sends the event right after the commit, without an outbox, like laravel-streamer. It
 needs no table and no `stream:publish`. But if the process stops or the transport doesn't answer
@@ -450,14 +450,19 @@ consumer is the component that receives events and runs the handlers. `EVENT_STR
 chooses `direct` receiving by default, or `inbox` with storage in the database. These consumers
 remember success at different moments:
 
-- **`direct`**, with the `#[stream_handler(handle_once)]` marker, asks the transport whether the
-  handler has already succeeded for this event. Without a recorded success, the consumer runs the
-  handler, then asks the transport to remember the result. `EVENT_STREAM_CONSUMER_HANDLE_ONCE_TIME`
+- **`direct`**, with the `#[stream_handler(interceptors = [HandleOnce])]` interceptor, asks the
+  transport whether the handler has already succeeded for this event. Without a recorded success, the
+  interceptor lets the handler run, then asks the transport to remember the result. `EVENT_STREAM_CONSUMER_HANDLE_ONCE_TIME`
   sets how long it is kept, 7 days by default. With Redis, the success is stored under the key
   `stream:{stream}:{service}:consumptions:{event_id}:{handler}`.
 - **`inbox`** writes one row per event and per handler on arrival. The consumer commits the handler's
   writes and the "handled" state in the same transaction. A new delivery finds the row already
-  handled, without needing the `handle_once` marker.
+  handled, without needing the `HandleOnce` interceptor.
+
+The package records each success and each failure under the handler's name: by default, the
+function's path, such as `app::handlers::send_welcome::send_welcome`. Moving or renaming the function
+changes that name. `#[stream_handler(name = "notifications.send_welcome")]` gives a name that doesn't
+change.
 
 ```
 direct consumer          send_welcome handler        Redis transport
@@ -563,7 +568,7 @@ To measure only `send_welcome`, the function carries the `#[stream_handler(inter
 marker. The global interceptors wrap the interceptors declared on the function. If a try fails, the
 `handling` interception runs again on the next try. Interceptors also run with
 [the test fake](/en/run/testing): `emitting` and `publishing` on emit, `receiving` and `handling` with
-`streams::receive`. `handle_once` isn't an interceptor: the consumer takes care of it.
+`streams::receive`.
 
 ## Handling in the background
 
@@ -574,7 +579,7 @@ process then sends the mail.
 
 `send_welcome` succeeding means the mail was queued, not that the recipient received it. After
 queuing, sending errors follow the rules of Laravel Rust's queue. The handler's tries and its
-`handle_once` protection cover the preparation and the queuing, not the later run of the mail.
+`HandleOnce` interceptor cover the preparation and the queuing, not the later run of the mail.
 
 ## Evolving an event
 

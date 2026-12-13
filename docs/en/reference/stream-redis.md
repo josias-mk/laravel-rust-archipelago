@@ -13,7 +13,7 @@ laravel-archipelago-stream-transport-redis = "0.3"
 
 | Variable | Default | Role |
 |---|---|---|
-| `EVENT_STREAM_TRANSPORT_REDIS_URL` | empty | address of the Redis shared by all the services; without it, a service whose `EVENT_STREAM_TRANSPORT_DRIVER` is `redis` doesn't start |
+| `EVENT_STREAM_TRANSPORT_REDIS_CONNECTION` | `default` | Laravel Rust Redis connection to the Redis shared by all the services; if no connection has that name, a service whose `EVENT_STREAM_TRANSPORT_DRIVER` is `redis` doesn't start |
 | `EVENT_STREAM_TRANSPORT_REDIS_PREFIX` | `stream` | start of all the driver's keys |
 | `EVENT_STREAM_TRANSPORT_REDIS_READ_SIZE` | 500 | entries asked for by each `XRANGE` of `read` (`stream:replay`, `stream:export`) and of `stream:skip` |
 
