@@ -1,9 +1,12 @@
 use std::sync::Arc;
 
+use futures_util::future::BoxFuture;
+use laravel::Enum;
 use laravel::db::{self, col, values};
 use laravel::time::Timestamp;
 use archipelago::stream::handling::{self, Handler};
 use archipelago::stream::{AnyStreamTransport, Consumer, Envelope, Failure, OnHandleFailure, Pulled, Reader};
+use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
@@ -11,6 +14,16 @@ use tokio::task::JoinHandle;
 pub(crate) const INBOX: &str = "event_stream_consumptions";
 // another process took the row meanwhile: what this one wrote is rolled back
 const LOST: &str = "another process took this inbox row over";
+
+// where an inbox row stands, stored as its snake_case name in the `status` column
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Status {
+    Pending,
+    Handled,
+    Skipped,
+    Failed,
+}
 
 #[derive(db::FromRow)]
 struct Waiting {
@@ -78,7 +91,7 @@ impl Consumer for Inbox {
                 "first_failed_at",
                 "last_failed_at",
             ])
-            .filter(col("status").eq("failed") & col("stream_name").eq(stream))
+            .filter(col("status").eq(Status::Failed) & col("stream_name").eq(stream))
             .latest("last_failed_at")
             .get()
             .await?;
@@ -104,7 +117,7 @@ impl Consumer for Inbox {
         let mut retried = Vec::new();
         for failure in failures {
             let sent_back = failed_row(failure)
-                .update(values! { status: "pending", reserved_at: None::<Timestamp> })
+                .update(values! { status: Status::Pending, reserved_at: None::<Timestamp> })
                 .await?;
             retried.push(sent_back == 1);
         }
@@ -126,37 +139,45 @@ fn failed_row(failure: &Failure) -> db::Builder {
     db::table(INBOX).filter(
         col("event_id").eq(failure.envelope.id.as_str())
             & col("handler_name").eq(failure.handler_name.as_str())
-            & col("status").eq("failed"),
+            & col("status").eq(Status::Failed),
     )
 }
 
-// one row per handler of the service, a second arrival refused, then the event is acknowledged and handled
+// the service's receiving interceptors around the writing of its rows, then the event is acknowledged and handled
 async fn receive(transport: &dyn AnyStreamTransport, reader: &Reader, event: &Pulled) -> laravel::Result<()> {
     if let Some(envelope) = &event.envelope {
-        let json = serde_json::to_string(envelope)?;
-        let now = laravel::now().timestamp();
-        let rows: Vec<_> = handling::handlers(envelope)
-            .iter()
-            .map(|handler| {
-                values! {
-                    event_id: envelope.id.as_str(),
-                    handler_name: handler.name(),
-                    event_name: envelope.name.as_str(),
-                    stream_name: envelope.stream.as_str(),
-                    envelope: json.as_str(),
-                    status: "pending",
-                    failure_count: 0,
-                    received_at: now,
-                }
-            })
-            .collect();
-        if !rows.is_empty() {
-            db::table(INBOX).insert_or_ignore(rows).await?;
-        }
+        let work = || -> BoxFuture<'_, laravel::Result<()>> { Box::pin(store(envelope)) };
+        handling::receiving(envelope, &work).await?;
     }
     transport.acknowledge(reader, event).await?;
 
     handle_waiting(reader).await
+}
+
+// one row per handler of the service, a second arrival refused
+async fn store(envelope: &Envelope) -> laravel::Result<()> {
+    let json = serde_json::to_string(envelope)?;
+    let now = laravel::now().timestamp();
+    let rows: Vec<_> = handling::handlers(envelope)
+        .iter()
+        .map(|handler| {
+            values! {
+                event_id: envelope.id.as_str(),
+                handler_name: handler.name(),
+                event_name: envelope.name.as_str(),
+                stream_name: envelope.stream.as_str(),
+                envelope: json.as_str(),
+                status: Status::Pending,
+                failure_count: 0,
+                received_at: now,
+            }
+        })
+        .collect();
+    if !rows.is_empty() {
+        db::table(INBOX).insert_or_ignore(rows).await?;
+    }
+
+    Ok(())
 }
 
 // the pending rows of the reader's stream that no living process holds, oldest first
@@ -164,7 +185,7 @@ async fn handle_waiting(reader: &Reader) -> laravel::Result<()> {
     loop {
         let rows: Vec<Waiting> = db::table(INBOX)
             .select(["id", "handler_name", "envelope", "first_failed_at"])
-            .filter(col("status").eq("pending") & col("stream_name").eq(reader.stream()) & free(reader)?)
+            .filter(col("status").eq(Status::Pending) & col("stream_name").eq(reader.stream()) & free(reader)?)
             .order_by("id")
             .limit(u64::from(reader.pull_size()))
             .get()
@@ -190,7 +211,7 @@ fn free(reader: &Reader) -> laravel::Result<db::Condition> {
 async fn handle_row(reader: &Reader, row: Waiting) -> laravel::Result<()> {
     let mut reserved = laravel::now().timestamp();
     let taken = db::table(INBOX)
-        .filter(col("id").eq(row.id) & col("status").eq("pending") & free(reader)?)
+        .filter(col("id").eq(row.id) & col("status").eq(Status::Pending) & free(reader)?)
         .update(values! { reserved_at: reserved, started_at: reserved })
         .await?;
     if taken != 1 {
@@ -198,7 +219,7 @@ async fn handle_row(reader: &Reader, row: Waiting) -> laravel::Result<()> {
     }
 
     let Some(envelope) = row.envelope.as_deref() else {
-        return finish(row.id, reserved, values! { status: "skipped", handled_at: laravel::now().timestamp() }).await;
+        return finish(row.id, reserved, values! { status: Status::Skipped, handled_at: laravel::now().timestamp() }).await;
     };
     let envelope: Envelope = serde_json::from_str(envelope)?;
     let Some(handler) = handling::handler(&envelope, &row.handler_name) else {
@@ -225,7 +246,7 @@ async fn handle_row(reader: &Reader, row: Waiting) -> laravel::Result<()> {
             _ if failures < tries => {}
             OnHandleFailure::Skip => {
                 laravel::report(error);
-                return finish(row.id, reserved, values! { status: "skipped", handled_at: laravel::now().timestamp() })
+                return finish(row.id, reserved, values! { status: Status::Skipped, handled_at: laravel::now().timestamp() })
                     .await;
             }
             OnHandleFailure::Defer => {
@@ -307,7 +328,7 @@ async fn run(
         let handled = db::table(INBOX)
             .filter(col("id").eq(id) & col("reserved_at").eq(last))
             .update(values! {
-                status: "handled",
+                status: Status::Handled,
                 handled_at: laravel::now().timestamp(),
                 envelope: None::<String>,
                 reserved_at: None::<Timestamp>,
@@ -345,7 +366,7 @@ async fn defer(row: &Waiting, reserved: Timestamp, error: &laravel::Error) -> la
         row.id,
         reserved,
         values! {
-            status: "failed",
+            status: Status::Failed,
             failure_count: col("failure_count") + 1,
             last_error: format!("{error:#}"),
             first_failed_at: row.first_failed_at.unwrap_or(now),

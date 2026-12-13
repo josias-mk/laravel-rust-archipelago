@@ -10,7 +10,7 @@ use crate::sync::lock;
 pub async fn fake() -> StreamFake {
     let streams = laravel::resolve::<Streams>()
         .await
-        .expect("streams::fake() needs ArchipelagoServiceProvider among the application's providers");
+        .expect("stream::fake() needs ArchipelagoServiceProvider among the application's providers");
     let fake = Arc::new(FakeStreams::default());
     streams.push_fake(Arc::clone(&fake));
 

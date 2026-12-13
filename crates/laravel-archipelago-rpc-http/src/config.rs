@@ -17,6 +17,8 @@ pub struct RpcHttp {
     pub port: Option<NonZeroU16>,
     #[env("RPC_HTTP_SIGNATURE_TTL", seconds, default = 30)]
     pub signature_ttl: ExactDuration,
+    #[env("RPC_HTTP_MAX_BODY_SIZE", default = 2_097_152)]
+    pub max_body_size: usize,
     hosts: BTreeMap<String, String>,
 }
 

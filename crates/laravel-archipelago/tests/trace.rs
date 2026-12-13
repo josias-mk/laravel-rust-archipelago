@@ -1,8 +1,9 @@
 use laravel::config::{Config, Env};
 use laravel::testing::prelude::*;
 use archipelago::stream::{Envelope, Event, stream_handler};
-use archipelago::testing::streams;
-use archipelago::{Archipelago, ArchipelagoServiceProvider};
+use archipelago::ArchipelagoServiceProvider;
+use archipelago::config::Archipelago;
+use archipelago::testing::stream;
 use opentelemetry_sdk::trace::{InMemorySpanExporter, SdkTracerProvider};
 use serde::{Deserialize, Serialize};
 use tracing::Instrument;
@@ -52,14 +53,14 @@ async fn the_welcome_mail_of_ada_joins_the_trace_of_her_registration() -> larave
 
     let envelope = iam
         .scope(async || -> laravel::Result<Envelope> {
-            let streams = streams::fake().await;
+            let streams = stream::fake().await;
             UserRegistered { user_id: 42 }.emit().await?;
 
             Ok(streams.envelopes().remove(0))
         })
         .instrument(tracing::info_span!("registration"))
         .await?;
-    notifications.scope(async || streams::receive(&envelope).await).await?;
+    notifications.scope(async || stream::receive(&envelope).await).await?;
 
     let spans = exporter.get_finished_spans()?;
     let registration = spans.iter().find(|span| span.name == "registration").expect("the registration span");

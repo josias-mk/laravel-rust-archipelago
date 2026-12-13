@@ -327,8 +327,10 @@ impl RedisStreamTransport {
                 self.sweep(&redis, &keys.retries, reader).await?;
                 state.swept = Some(Instant::now());
             }
-            let mut claimed = self.claim(&redis, &keys.stream, reader).await?;
-            claimed.extend(self.claim(&redis, &keys.retries, reader).await?);
+            let mut claimed = self.claim(&redis, &keys.stream, reader, reader.pull_size() as usize).await?;
+            if let Some(room) = room(reader, claimed.len()) {
+                claimed.extend(self.claim(&redis, &keys.retries, reader, room).await?);
+            }
             if !claimed.is_empty() {
                 return Ok(claimed);
             }
@@ -338,6 +340,10 @@ impl RedisStreamTransport {
         let pending = self.read(&redis, &keys, reader, "0").await?;
         if !pending.is_empty() {
             return Ok(pending);
+        }
+        let new = self.read(&redis, &keys, reader, ">").await?;
+        if !new.is_empty() {
+            return Ok(new);
         }
 
         self.read_new(&mut state.blocking, &keys, reader).await
@@ -451,7 +457,7 @@ impl RedisStreamTransport {
     }
 
     // several readers: what a reader left unconfirmed for EVENT_STREAM_CONSUMER_TAKEOVER_TIME is taken over
-    async fn claim(&self, redis: &Connection, key: &str, reader: &Reader) -> laravel::Result<Vec<Pulled>> {
+    async fn claim(&self, redis: &Connection, key: &str, reader: &Reader, count: usize) -> laravel::Result<Vec<Pulled>> {
         let reply: StreamAutoClaimReply = redis
             .command("XAUTOCLAIM")
             .arg(key)
@@ -460,7 +466,7 @@ impl RedisStreamTransport {
             .arg(millis(reader.takeover_time()))
             .arg("0-0")
             .arg("COUNT")
-            .arg(reader.pull_size())
+            .arg(count)
             .await?;
 
         reply
@@ -470,27 +476,43 @@ impl RedisStreamTransport {
             .collect()
     }
 
-    // answered at once: it stays on the shared connection
+    // answered at once: it stays on the shared connection; the stream first, then the retries in the room left
     async fn read(&self, redis: &Connection, keys: &Keys, reader: &Reader, from: &str) -> laravel::Result<Vec<Pulled>> {
+        let mut pulled = self.read_key(redis, keys, &keys.stream, reader, from, reader.pull_size() as usize).await?;
+        if let Some(room) = room(reader, pulled.len()) {
+            pulled.extend(self.read_key(redis, keys, &keys.retries, reader, from, room).await?);
+        }
+
+        Ok(pulled)
+    }
+
+    async fn read_key(
+        &self,
+        redis: &Connection,
+        keys: &Keys,
+        key: &str,
+        reader: &Reader,
+        from: &str,
+        count: usize,
+    ) -> laravel::Result<Vec<Pulled>> {
         let reply: Option<StreamReadReply> = redis
             .command("XREADGROUP")
             .arg("GROUP")
             .arg(reader.service())
             .arg(reader.name())
             .arg("COUNT")
-            .arg(reader.pull_size())
+            .arg(count)
             .arg("STREAMS")
-            .arg(&keys.stream)
-            .arg(&keys.retries)
-            .arg(from)
+            .arg(key)
             .arg(from)
             .await?;
 
         entries(reader, keys, reply)
     }
 
-    // Redis holds the answer until an entry arrives, so the wait runs on a connection of its own, taken out
-    // during the wait: a wait that fails or is dropped closes it, and the next one opens another
+    // Redis holds the answer until an entry arrives on the stream, so the wait runs on a connection of its own,
+    // taken out during the wait: a wait that fails or is dropped closes it, and the next one opens another; a
+    // retry sent meanwhile is read at the next pull
     async fn read_new(
         &self,
         blocking: &mut Option<MultiplexedConnection>,
@@ -512,8 +534,6 @@ impl RedisStreamTransport {
             .arg(millis(wait_time))
             .arg("STREAMS")
             .arg(&keys.stream)
-            .arg(&keys.retries)
-            .arg(">")
             .arg(">");
         let reply = tokio::time::timeout(
             // Redis answers within the wait; a second wait more, and the connection is taken for lost
@@ -954,6 +974,11 @@ impl StreamTransport for RedisStreamTransport {
 
         Ok(())
     }
+}
+
+// what is left of EVENT_STREAM_CONSUMER_PULL_SIZE once `taken` events are pulled
+fn room(reader: &Reader, taken: usize) -> Option<usize> {
+    (reader.pull_size() as usize).checked_sub(taken).filter(|room| *room > 0)
 }
 
 fn entries(reader: &Reader, keys: &Keys, reply: Option<StreamReadReply>) -> laravel::Result<Vec<Pulled>> {

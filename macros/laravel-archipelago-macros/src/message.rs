@@ -1,6 +1,6 @@
 use proc_macro2::TokenStream;
 use quote::quote;
-use syn::{DeriveInput, LitInt, LitStr, Type};
+use syn::{DeriveInput, Expr, LitInt, LitStr, Type};
 
 const OPTIONS: &str = "`service = \"...\"`, `answer = Type`, `name = \"...\"` or `version = 2`";
 
@@ -10,7 +10,8 @@ pub(crate) fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
         return Err(syn::Error::new_spanned(&input.generics, "a message can't be generic"));
     }
 
-    let mut service: Option<LitStr> = None;
+    // a string, or any constant expression giving one, such as `Service::Iam.name()`
+    let mut service: Option<Expr> = None;
     let mut answer: Option<Type> = None;
     let mut name: Option<LitStr> = None;
     let mut version: Option<LitInt> = None;

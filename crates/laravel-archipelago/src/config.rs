@@ -8,6 +8,9 @@ use crate::shadow::{Keeper, Kept};
 use crate::stream::{HandlerOptions, OnHandleFailure, Stream};
 use crate::wait::Backoff;
 
+#[cfg(feature = "distributed-cache")]
+pub use crate::cache::DistributedStore;
+
 #[derive(Debug, Clone, Section)]
 pub struct Archipelago {
     #[env("SERVICE_NAME", required)]

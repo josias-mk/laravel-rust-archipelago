@@ -2,7 +2,7 @@ use laravel::config::redis::Redis;
 use laravel::config::{Config, Env};
 use laravel::container::Container;
 use laravel::foundation::ServiceProvider;
-use archipelago::Archipelago;
+use archipelago::config::Archipelago;
 
 use crate::config::RedisStream;
 use crate::transport::RedisStreamTransport;

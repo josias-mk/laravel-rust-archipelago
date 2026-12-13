@@ -8,7 +8,8 @@ const USAGE: &str = "`#[shadow]` goes on a `#[model]` struct with an `id: i64` f
      `#[shadow(service = \"iam\", source = \"users\", migrations = \"src/iam/database/shadows/users\")]`";
 
 pub(crate) struct Args {
-    service: LitStr,
+    // a string, or any constant expression giving one, such as `Service::Iam.name()`
+    service: Expr,
     source: LitStr,
     migrations: LitStr,
     stream: Option<LitStr>,
@@ -21,12 +22,15 @@ impl Parse for Args {
             let Meta::NameValue(option) = option else {
                 return Err(syn::Error::new_spanned(option, USAGE));
             };
+            if option.path.is_ident("service") {
+                service = Some(option.value);
+                continue;
+            }
             let Expr::Lit(ExprLit { lit: Lit::Str(value), .. }) = &option.value else {
                 return Err(syn::Error::new_spanned(&option.value, "expected a string"));
             };
             let value = Some(value.clone());
             match option.path.get_ident().map(ToString::to_string).as_deref() {
-                Some("service") => service = value,
                 Some("source") => source = value,
                 Some("migrations") => migrations = value,
                 Some("stream") => stream = value,

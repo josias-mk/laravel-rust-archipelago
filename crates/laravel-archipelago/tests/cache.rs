@@ -1,9 +1,11 @@
 mod common;
 
+use archipelago::config::DistributedStore;
 use archipelago::rpc;
 use archipelago::testing;
 use laravel::Application;
 use laravel::cache;
+use laravel::config::cache::StoreConfig;
 use laravel::config::redis::ConnectionConfig;
 use laravel::config::{Config, Env};
 use laravel::redis::{self, Commands};
@@ -16,13 +18,16 @@ use crate::common::{Grants, grants, service};
 const SHARED: &str = "redis://127.0.0.1:6379/5";
 
 fn on_the_distributed_cache(name: &str, prefix: &str) -> Application {
+    let other = DistributedStore::new().connection("other").prefix(prefix);
+
     service(name)
         .with_env("CACHE_PREFIX", format!("{name}_cache_"))
         .with_env("DISTRIBUTED_CACHE_CONNECTION", "shared")
         .with_env("DISTRIBUTED_CACHE_PREFIX", prefix)
-        .with_config(|config: &mut Config, _env: &Env| {
+        .with_config(move |config: &mut Config, _env: &Env| {
             config.redis.add_connection("shared", ConnectionConfig::new(SHARED));
             config.redis.add_connection("other", ConnectionConfig::new(SHARED));
+            config.cache.add_store("other", StoreConfig::custom("distributed").settings(other.clone()));
         })
         .create()
 }
@@ -90,7 +95,7 @@ async fn an_answer_kept_on_another_connection_is_forgotten_there() -> laravel::R
         })
         .await?;
     let forgotten = iam
-        .scope(async || archipelago::cache::on("other")?.forget("iam:grants:42").await)
+        .scope(async || cache::store("other")?.forget("iam:grants:42").await)
         .await?;
 
     assert!(forgotten, "iam found, on the same connection, the key analytics wrote");

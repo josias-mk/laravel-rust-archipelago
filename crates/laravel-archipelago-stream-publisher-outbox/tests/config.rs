@@ -2,8 +2,9 @@ use std::time::Duration;
 
 use laravel::Application;
 use archipelago::ArchipelagoServiceProvider;
-use archipelago::wait::Backoff;
-use archipelago_stream_publisher_outbox::{OutboxPublisher, OutboxPublisherServiceProvider, RelayDriver};
+use archipelago::stream::Backoff;
+use archipelago_stream_publisher_outbox::OutboxPublisherServiceProvider;
+use archipelago_stream_publisher_outbox::config::{OutboxPublisher, RelayDriver};
 
 fn iam() -> laravel::foundation::ApplicationBuilder {
     Application::configure()

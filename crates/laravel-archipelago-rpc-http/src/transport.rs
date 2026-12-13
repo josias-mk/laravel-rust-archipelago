@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use laravel::http::client::{self, Error as ClientError};
-use archipelago::Archipelago;
+use archipelago::config::Archipelago;
 use archipelago::rpc::{Call, RpcTransport, Unavailable};
 use serde_json::{Value, json};
 

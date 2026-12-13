@@ -4,7 +4,7 @@ use std::time::Duration;
 use laravel::axum::http::HeaderMap;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
-use archipelago::Archipelago;
+use archipelago::config::Archipelago;
 use archipelago::rpc::{self, Call};
 use serde_json::Value;
 

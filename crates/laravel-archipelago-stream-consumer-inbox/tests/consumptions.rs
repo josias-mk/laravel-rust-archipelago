@@ -1,3 +1,4 @@
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
@@ -5,11 +6,13 @@ use laravel::config::{Config, Env};
 use laravel::console::Signal;
 use laravel::container::Inject;
 use laravel::db::{self, col, values};
+use laravel::foundation::ApplicationBuilder;
 use laravel::testing::prelude::*;
 use laravel::time::{Dates, Timestamp, ToSpan};
-use archipelago::stream::{Event, send, stream_handler};
-use archipelago::testing::streams;
-use archipelago::{Archipelago, ArchipelagoServiceProvider};
+use archipelago::stream::{Envelope, Event, HandleNext, ReceiveNext, StreamInterceptor, send, stream_handler};
+use archipelago::config::Archipelago;
+use archipelago::testing::stream;
+use archipelago::{ArchipelagoServiceProvider, WithInterceptors};
 use archipelago_stream_consumer_inbox::InboxConsumerServiceProvider;
 use serde::{Deserialize, Serialize};
 
@@ -79,6 +82,38 @@ pub async fn forget_user(_event: UserErased) -> laravel::Result<()> {
     Err(laravel::Error::msg("the mail server is down"))
 }
 
+// what the interceptor saw, in order
+#[derive(Default)]
+pub struct Moments(Mutex<Vec<String>>);
+
+async fn moment(seen: String) -> laravel::Result<()> {
+    laravel::resolve::<Moments>().await?.0.lock().expect("moments").push(seen);
+
+    Ok(())
+}
+
+async fn moments() -> laravel::Result<Vec<String>> {
+    Ok(laravel::resolve::<Moments>().await?.0.lock().expect("moments").clone())
+}
+
+// notes each moment, and how many inbox rows exist once the reception is done
+pub struct Recorded;
+
+impl StreamInterceptor for Recorded {
+    async fn receiving(&self, envelope: &Envelope, next: ReceiveNext<'_>) -> laravel::Result<()> {
+        moment(format!("receiving {}", envelope.name)).await?;
+        next.run().await?;
+
+        moment(format!("received {} with {} row", envelope.name, statuses().await?.len())).await
+    }
+
+    async fn handling(&self, _envelope: &Envelope, handler: &str, next: HandleNext<'_>) -> laravel::Result<()> {
+        moment(format!("handling {}", handler.rsplit("::").next().unwrap_or(handler))).await?;
+
+        next.run().await
+    }
+}
+
 // each test has a database of its own, migrated like an application's: in memory under SQLite, or a copy on the
 // PostgreSQL or MySQL server that DATABASE_URL names; the inbox comes from the library
 fn notifications() -> Application {
@@ -91,6 +126,20 @@ fn notifications_taking_over_after_two_seconds() -> Application {
 }
 
 fn notifications_with(takeover_time: &str, heartbeat_time: &str) -> Application {
+    configured(takeover_time, heartbeat_time).create()
+}
+
+fn notifications_intercepted() -> Application {
+    configured("60", "20")
+        .with_interceptors(|interceptors| {
+            interceptors.stream(|stream| {
+                stream.append(Recorded);
+            });
+        })
+        .create()
+}
+
+fn configured(takeover_time: &str, heartbeat_time: &str) -> ApplicationBuilder {
     let database = std::env::var("DATABASE_URL").unwrap_or_else(|_| "sqlite::memory:".to_owned());
 
     Application::configure()
@@ -114,10 +163,10 @@ fn notifications_with(takeover_time: &str, heartbeat_time: &str) -> Application 
         .with_services(|app| {
             app.instance(Trouble::default());
             app.instance(Reminders::default());
+            app.instance(Moments::default());
         })
         .with_migrations(laravel::db::migrations!("tests/database/migrations"))
         .refresh_database()
-        .create()
 }
 
 async fn migrated(app: &Application) -> laravel::Result<()> {
@@ -156,10 +205,25 @@ async fn ada_is_written_on_arrival_then_handled_once_in_the_welcome_s_transactio
     Ok(())
 }
 
+#[laravel::test(app = notifications_intercepted)]
+async fn ada_is_written_while_received_and_welcomed_after_her_acknowledgement(app: Application) -> laravel::Result<()> {
+    migrated(&app).await?;
+
+    UserInvited { user_id: 42 }.emit().await?;
+    consume(&app).await;
+
+    assert_eq!(
+        moments().await?,
+        ["receiving iam.user.invited", "received iam.user.invited with 1 row", "handling send_welcome"]
+    );
+
+    Ok(())
+}
+
 #[laravel::test(app = notifications)]
 async fn ada_arriving_twice_is_welcomed_once(app: Application) -> laravel::Result<()> {
     migrated(&app).await?;
-    let ada = streams::envelope(&UserInvited { user_id: 42 })?;
+    let ada = stream::envelope(&UserInvited { user_id: 42 })?;
 
     send(&[ada.clone(), ada]).await.into_result()?;
     consume(&app).await;
@@ -175,7 +239,7 @@ async fn a_failing_welcome_keeps_nothing_of_what_it_wrote_and_is_deferred(app: A
     migrated(&app).await?;
     let trouble = laravel::resolve::<Trouble>().await?;
     trouble.failing.store(true, Ordering::SeqCst);
-    let ada = streams::envelope(&UserInvited { user_id: 42 })?;
+    let ada = stream::envelope(&UserInvited { user_id: 42 })?;
 
     send(std::slice::from_ref(&ada)).await.into_result()?;
     consume(&app).await;
@@ -213,7 +277,7 @@ async fn a_welcome_whose_row_was_taken_over_keeps_nothing(app: Application) -> l
 
 // a row as a process left it: received and taken, then the process died
 async fn left_by_a_dead_process(user_id: i64, reserved_at: Timestamp) -> laravel::Result<()> {
-    let ada = streams::envelope(&UserInvited { user_id })?;
+    let ada = stream::envelope(&UserInvited { user_id })?;
     let now = laravel::now().timestamp();
     db::table(INBOX)
         .insert([values! {

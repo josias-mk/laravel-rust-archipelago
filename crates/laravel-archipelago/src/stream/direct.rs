@@ -161,7 +161,7 @@ impl Drop for AbortOnDrop {
     }
 }
 
-// `testing::streams::receive`: one delivery of the event, without a transport holding it
+// `testing::stream::receive`: one delivery of the event, without a transport holding it
 pub(crate) async fn receive(envelope: &Envelope) -> laravel::Result<()> {
     let config = laravel::config();
     let archipelago = config.section::<Archipelago>();

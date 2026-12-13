@@ -1,6 +1,6 @@
 #[cfg(feature = "distributed-cache")]
-pub mod cache;
-mod config;
+mod cache;
+pub mod config;
 mod console;
 mod foundation;
 mod propagation;
@@ -10,9 +10,9 @@ pub mod rpc;
 pub mod shadow;
 pub mod stream;
 pub mod testing;
-pub mod wait;
+mod wait;
 
-pub use config::Archipelago;
+use config::Archipelago;
 pub use foundation::provider::ArchipelagoServiceProvider;
 pub use foundation::{Interceptors, WithInterceptors};
 
@@ -24,6 +24,7 @@ pub mod __private {
     pub use serde_json;
 
     pub use crate::propagation::continue_trace;
+    pub use crate::wait::pause;
 
     // a lifetime as Redis' `PX` and `PEXPIRE` take it, by Laravel Rust's rule: at least one millisecond, since
     // Redis rejects zero, and at most half of a signed 64-bit time, so adding it to now never overflows

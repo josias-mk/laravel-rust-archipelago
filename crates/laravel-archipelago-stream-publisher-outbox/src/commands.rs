@@ -1,7 +1,7 @@
 use laravel::config::Section;
 use laravel::console::{Console, command};
 use laravel::db::{self, col};
-use archipelago::Archipelago;
+use archipelago::config::Archipelago;
 
 use crate::NAME;
 use crate::config::{OutboxPublisher, Relays};

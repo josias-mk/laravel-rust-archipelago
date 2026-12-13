@@ -4,10 +4,10 @@ use laravel::Application;
 use laravel::config::Config;
 use laravel::container::Container;
 use laravel::foundation::ApplicationBuilder;
+use archipelago::ArchipelagoServiceProvider;
+use archipelago::config::Archipelago;
 use archipelago::rpc::{Call, RpcTransport};
-use archipelago::stream::{OnHandleFailure, Stream};
-use archipelago::wait::Backoff;
-use archipelago::{Archipelago, ArchipelagoServiceProvider};
+use archipelago::stream::{Backoff, OnHandleFailure, Stream};
 use serde_json::Value;
 
 // a call driver of this test only: an application has it once its configuration holds the Loopback section

@@ -1,4 +1,4 @@
 pub mod rpc;
 #[cfg(feature = "database")]
-pub mod shadows;
-pub mod streams;
+pub mod shadow;
+pub mod stream;

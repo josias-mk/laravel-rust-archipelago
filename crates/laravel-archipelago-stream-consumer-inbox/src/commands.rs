@@ -3,9 +3,9 @@ use std::time::Duration;
 use laravel::config::Section;
 use laravel::console::{Console, command};
 use laravel::db::{self, col};
-use archipelago::Archipelago;
+use archipelago::config::Archipelago;
 
-use crate::inbox::INBOX;
+use crate::inbox::{INBOX, Status};
 
 /// Delete the inbox rows handled or skipped longer ago than EVENT_STREAM_CONSUMER_HANDLE_ONCE_TIME.
 #[command("stream:prune-consumptions")]
@@ -22,7 +22,7 @@ pub async fn stream_prune_consumptions(
     });
     let before = laravel::now().timestamp().checked_sub(kept)?;
     let deleted = db::table(INBOX)
-        .filter(col("status").is_in(["handled", "skipped"]) & col("handled_at").lt(before))
+        .filter(col("status").is_in([Status::Handled, Status::Skipped]) & col("handled_at").lt(before))
         .delete()
         .await?;
     console.success(format!("{deleted} handled consumptions deleted."));

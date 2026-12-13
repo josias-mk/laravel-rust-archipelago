@@ -9,10 +9,12 @@ use laravel::container::Inject;
 use laravel::redis::client::streams::{StreamPendingReply, StreamRangeReply};
 use laravel::redis::{self, Connection};
 use laravel::testing::prelude::*;
+use archipelago::ArchipelagoServiceProvider;
+use archipelago::config::Archipelago;
 use archipelago::stream::{Event, HandleOnce, Published, StreamTransport, stream_handler};
-use archipelago::testing::streams;
-use archipelago::{Archipelago, ArchipelagoServiceProvider};
-use archipelago_stream_transport_redis::{RedisStream, RedisStreamServiceProvider, RedisStreamTransport};
+use archipelago::testing::stream;
+use archipelago_stream_transport_redis::config::RedisStream;
+use archipelago_stream_transport_redis::{RedisStreamServiceProvider, RedisStreamTransport};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::task::JoinHandle;
@@ -266,7 +268,7 @@ async fn publish(iam: &Application, user_ids: &[i64]) -> laravel::Result<Publish
     iam.scope(async move || -> laravel::Result<Published> {
         let envelopes = user_ids
             .into_iter()
-            .map(|user_id| streams::envelope(&UserRegistered { user_id }))
+            .map(|user_id| stream::envelope(&UserRegistered { user_id }))
             .collect::<laravel::Result<Vec<_>>>()?;
         let transport = RedisStreamTransport::new(laravel::config().section::<RedisStream>().clone());
 
@@ -463,9 +465,9 @@ async fn ada_failing_twice_keeps_one_note_with_two_failures() -> laravel::Result
 
     let (count, failure_count) = analytics
         .scope(async move || -> laravel::Result<(u64, String)> {
-            let ada = streams::envelope(&UserRegistered { user_id: 42 })?;
-            streams::receive(&ada).await?;
-            streams::receive(&ada).await?;
+            let ada = stream::envelope(&UserRegistered { user_id: 42 })?;
+            stream::receive(&ada).await?;
+            stream::receive(&ada).await?;
             let redis = shared()?;
             let members: Vec<String> = redis.command("ZRANGE").arg(&index).arg(0).arg(-1).await?;
             let failure_count = redis
@@ -489,7 +491,7 @@ async fn a_renamed_handler_is_reported_and_its_note_stays() -> laravel::Result<(
     let analytics = bench.service("analytics", []).await?;
     let index = bench.service_key(&bench.services[0], "failures");
     let ada = analytics
-        .scope(async || streams::envelope(&UserRegistered { user_id: 42 }))
+        .scope(async || stream::envelope(&UserRegistered { user_id: 42 }))
         .await?;
     let member = format!("{}:analytics::handlers::old_record_signup", ada.id);
     let note = format!("{index}:{member}");
@@ -543,7 +545,7 @@ async fn two_retries_at_once_send_ada_back_once() -> laravel::Result<()> {
         .await?;
     signups(&analytics).await?.down_for(42, 1);
     analytics
-        .scope(async || streams::receive(&streams::envelope(&UserRegistered { user_id: 42 })?).await)
+        .scope(async || stream::receive(&stream::envelope(&UserRegistered { user_id: 42 })?).await)
         .await?;
 
     let (first, second) = tokio::join!(
@@ -589,9 +591,9 @@ async fn handle_once_keeps_what_was_handled_on_the_redis_server_for_seven_days()
         .scope({
             let key = bench.service_key(&service, "consumptions");
             async move || -> laravel::Result<(Vec<i64>, i64)> {
-                let invited = streams::envelope(&UserInvited { user_id: 42 })?;
-                streams::receive(&invited).await?;
-                streams::receive(&invited).await?;
+                let invited = stream::envelope(&UserInvited { user_id: 42 })?;
+                stream::receive(&invited).await?;
+                stream::receive(&invited).await?;
                 let redis = shared()?;
                 let handled: Vec<String> = redis.command("KEYS").arg(format!("{key}:{}:*", invited.id)).await?;
                 let lifetime: i64 = redis.command("PTTL").arg(&handled[0]).await?;
@@ -952,6 +954,57 @@ async fn several_readers_never_take_what_a_living_one_holds() -> laravel::Result
         1,
         "Ada was recorded twice"
     );
+
+    bench.clean(&iam).await
+}
+
+#[tokio::test]
+async fn a_pull_of_one_holds_one_event_even_with_a_retry_waiting() -> laravel::Result<()> {
+    let mut bench = Bench::new();
+    let iam = bench.service("iam", []).await?;
+    let analytics = bench
+        .service(
+            "analytics",
+            [
+                ("EVENT_STREAM_CONSUMER_ON_FAILURE", "defer"),
+                ("EVENT_STREAM_CONSUMER_PULL_SIZE", "1"),
+            ],
+        )
+        .await?;
+    let group = bench.services[1].clone();
+    let failures = bench.service_key(&group, "failures");
+    let retries = bench.service_key(&group, "retries");
+    let recorded = signups(&analytics).await?;
+
+    // Bob fails once and is sent back: he waits in the retries
+    recorded.down_for(7, 1);
+    emit(&iam, &[7]).await?;
+    let consumer = consume(&analytics);
+    eventually("Bob's failure is noted", async || {
+        let failures = failures.clone();
+        let noted: u64 = analytics
+            .scope(async move || -> laravel::Result<u64> { shared()?.command("ZCARD").arg(&failures).await })
+            .await?;
+        Ok(noted == 1)
+    })
+    .await?;
+    stop(consumer).await;
+    analytics.command("stream:retry-failures all").await.assert_successful();
+
+    // Ada arrives on the stream, and takes two seconds to record
+    recorded.slow_for(42, Duration::from_secs(2));
+    emit(&iam, &[42]).await?;
+    let consumer = consume(&analytics);
+    let mut most_held = 0;
+    for _ in 0..30 {
+        let held = pending(&analytics, &bench.key, &group).await? + pending(&analytics, &retries, &group).await?;
+        most_held = most_held.max(held);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    eventually("Ada and Bob are recorded", async || Ok(recorded.all().len() == 2)).await?;
+    stop(consumer).await;
+
+    assert_eq!(most_held, 1, "a pull of one held {most_held} events at once");
 
     bench.clean(&iam).await
 }

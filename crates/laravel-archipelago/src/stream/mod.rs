@@ -33,6 +33,7 @@ pub use self::interceptors::{
 pub use self::publishers::{Publisher, send};
 pub use self::reader::{Liveness, Reader};
 pub use self::declaration::Stream;
+pub use crate::wait::Backoff;
 
 #[doc(hidden)]
 pub use self::drivers::{

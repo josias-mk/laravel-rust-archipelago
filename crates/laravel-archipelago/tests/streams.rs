@@ -8,12 +8,13 @@ use laravel::container::Inject;
 use laravel::db;
 use laravel::foundation::ApplicationBuilder;
 use laravel::testing::prelude::*;
+use archipelago::config::Archipelago;
 use archipelago::stream::{
     EmitNext, Envelope, Event, HandleNext, HandleOnce, Hold, OnHandleFailure, PropagateContext, PublishNext, Published, Pulled,
     Reader, ReceiveNext, Stream, StreamInterceptor, StreamTransport, stream_handler,
 };
-use archipelago::testing::streams;
-use archipelago::{Archipelago, ArchipelagoServiceProvider, WithInterceptors};
+use archipelago::testing::stream;
+use archipelago::{ArchipelagoServiceProvider, WithInterceptors};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -294,7 +295,7 @@ fn registered(version: u32, payload: Value, recipients: &[&str]) -> Envelope {
 
 #[laravel::test(app = iam)]
 async fn ada_is_announced_once_her_registration_commits(_app: Application) -> laravel::Result<()> {
-    let streams = streams::fake().await;
+    let streams = stream::fake().await;
 
     db::transaction(async |_tx| {
         UserRegistered { user_id: 42 }.emit().await?;
@@ -312,7 +313,7 @@ async fn ada_is_announced_once_her_registration_commits(_app: Application) -> la
 
 #[laravel::test(app = iam)]
 async fn a_registration_rolled_back_announces_nothing(_app: Application) {
-    let streams = streams::fake().await;
+    let streams = stream::fake().await;
 
     let rolled_back = db::transaction(async |_tx| -> laravel::Result<()> {
         UserRegistered { user_id: 42 }.emit().await?;
@@ -327,7 +328,7 @@ async fn a_registration_rolled_back_announces_nothing(_app: Application) {
 
 #[laravel::test(app = iam)]
 async fn outside_a_transaction_the_event_leaves_at_once(_app: Application) -> laravel::Result<()> {
-    let streams = streams::fake().await;
+    let streams = stream::fake().await;
 
     UserRegistered { user_id: 42 }.emit().await?;
 
@@ -339,7 +340,7 @@ async fn outside_a_transaction_the_event_leaves_at_once(_app: Application) -> la
 
 #[laravel::test(app = iam)]
 async fn the_envelope_follows_the_documented_format(_app: Application) -> laravel::Result<()> {
-    let streams = streams::fake().await;
+    let streams = stream::fake().await;
 
     UserRegistered { user_id: 42 }.emit().await?;
     UserRegistered { user_id: 7 }.emit_to(["analytics"]).await?;
@@ -371,9 +372,9 @@ async fn the_envelope_follows_the_documented_format(_app: Application) -> larave
 
 #[laravel::test(app = analytics)]
 async fn analytics_records_ada_when_she_is_announced(_app: Application) -> laravel::Result<()> {
-    let envelope = streams::envelope(&UserRegistered { user_id: 42 })?;
+    let envelope = stream::envelope(&UserRegistered { user_id: 42 })?;
 
-    streams::receive(&envelope).await?;
+    stream::receive(&envelope).await?;
 
     assert_eq!(laravel::resolve::<Signups>().await?.all(), [42]);
 
@@ -382,7 +383,7 @@ async fn analytics_records_ada_when_she_is_announced(_app: Application) -> larav
 
 #[laravel::test(app = analytics)]
 async fn a_version_1_announcement_is_read_as_version_2(_app: Application) -> laravel::Result<()> {
-    streams::receive(&registered(1, json!({ "id": 42 }), &[])).await?;
+    stream::receive(&registered(1, json!({ "id": 42 }), &[])).await?;
 
     assert_eq!(laravel::resolve::<Signups>().await?.all(), [42]);
 
@@ -391,7 +392,7 @@ async fn a_version_1_announcement_is_read_as_version_2(_app: Application) -> lar
 
 #[laravel::test(app = analytics)]
 async fn a_newer_version_waits_for_analytics_to_be_deployed(_app: Application) -> laravel::Result<()> {
-    let error = streams::receive(&registered(3, json!({ "user_id": 42 }), &[]))
+    let error = stream::receive(&registered(3, json!({ "user_id": 42 }), &[]))
         .await
         .expect_err("analytics reads up to version 2");
 
@@ -403,7 +404,7 @@ async fn a_newer_version_waits_for_analytics_to_be_deployed(_app: Application) -
 
 #[laravel::test(app = analytics)]
 async fn an_announcement_for_another_service_is_not_handled(_app: Application) -> laravel::Result<()> {
-    streams::receive(&registered(2, json!({ "user_id": 42 }), &["notifications"])).await?;
+    stream::receive(&registered(2, json!({ "user_id": 42 }), &["notifications"])).await?;
 
     assert!(laravel::resolve::<Signups>().await?.all().is_empty());
 
@@ -459,7 +460,7 @@ fn iam_discarding() -> Application {
 
 #[laravel::test(app = iam_discarding)]
 async fn discard_is_chosen_by_its_name_and_throws_the_events_away(app: Application) -> laravel::Result<()> {
-    let archipelago = app.config().section::<archipelago::Archipelago>().clone();
+    let archipelago = app.config().section::<Archipelago>().clone();
     assert_eq!(archipelago.transport_driver, "discard");
 
     UserRegistered { user_id: 42 }.emit().await?;
@@ -529,8 +530,8 @@ async fn with_skip_a_failing_registration_is_dropped(app: Application) -> larave
     let signups = laravel::resolve::<Signups>().await?;
     signups.down_for(42, 1);
 
-    streams::receive(&streams::envelope(&UserRegistered { user_id: 42 })?).await?;
-    streams::receive(&streams::envelope(&UserRegistered { user_id: 7 })?).await?;
+    stream::receive(&stream::envelope(&UserRegistered { user_id: 42 })?).await?;
+    stream::receive(&stream::envelope(&UserRegistered { user_id: 7 })?).await?;
 
     assert_eq!(signups.all(), [7]);
     app.command("stream:list-failures")
@@ -546,12 +547,12 @@ async fn with_defer_only_the_failing_handler_is_noted_then_retried(app: Applicat
     let signups = laravel::resolve::<Signups>().await?;
     let counted = laravel::resolve::<Counted>().await?;
     signups.down_for(42, 2);
-    let ada = streams::envelope(&UserRegistered { user_id: 42 })?;
+    let ada = stream::envelope(&UserRegistered { user_id: 42 })?;
 
-    streams::receive(&ada).await?;
-    streams::receive(&streams::envelope(&UserRegistered { user_id: 7 })?).await?;
+    stream::receive(&ada).await?;
+    stream::receive(&stream::envelope(&UserRegistered { user_id: 7 })?).await?;
     // delivered a second time, Ada fails again: still one note
-    streams::receive(&ada).await?;
+    stream::receive(&ada).await?;
 
     assert_eq!(signups.all(), [7]);
     assert_eq!(*counted.0.lock().expect("counted"), 3);
@@ -584,8 +585,8 @@ async fn with_defer_only_the_failing_handler_is_noted_then_retried(app: Applicat
 async fn a_retry_that_fails_again_is_kept_with_one_more_failure(app: Application) -> laravel::Result<()> {
     let signups = laravel::resolve::<Signups>().await?;
     signups.down_for(42, 2);
-    let ada = streams::envelope(&UserRegistered { user_id: 42 })?;
-    streams::receive(&ada).await?;
+    let ada = stream::envelope(&UserRegistered { user_id: 42 })?;
+    stream::receive(&ada).await?;
 
     app.command("stream:retry-failures all").await.assert_successful();
     consume(&app).await;
@@ -603,7 +604,7 @@ async fn a_retry_that_fails_again_is_kept_with_one_more_failure(app: Application
 async fn two_retries_send_a_failure_back_once(app: Application) -> laravel::Result<()> {
     let signups = laravel::resolve::<Signups>().await?;
     signups.down_for(42, 1);
-    streams::receive(&streams::envelope(&UserRegistered { user_id: 42 })?).await?;
+    stream::receive(&stream::envelope(&UserRegistered { user_id: 42 })?).await?;
 
     app.command("stream:retry-failures all").await.assert_successful();
     app.command("stream:retry-failures all")
@@ -621,7 +622,7 @@ async fn two_retries_send_a_failure_back_once(app: Application) -> laravel::Resu
 async fn failures_are_chosen_by_event_and_handler(app: Application) -> laravel::Result<()> {
     let signups = laravel::resolve::<Signups>().await?;
     signups.down_for(42, 1);
-    streams::receive(&streams::envelope(&UserRegistered { user_id: 42 })?).await?;
+    stream::receive(&stream::envelope(&UserRegistered { user_id: 42 })?).await?;
 
     app.command("stream:retry-failures all --handler=count_signup")
         .await
@@ -647,10 +648,10 @@ async fn forget_and_flush_delete_notes(app: Application) -> laravel::Result<()> 
     let signups = laravel::resolve::<Signups>().await?;
     signups.down_for(42, 1);
     signups.down_for(7, 1);
-    let ada = streams::envelope(&UserRegistered { user_id: 42 })?;
-    let bob = streams::envelope(&UserRegistered { user_id: 7 })?;
-    streams::receive(&ada).await?;
-    streams::receive(&bob).await?;
+    let ada = stream::envelope(&UserRegistered { user_id: 42 })?;
+    let bob = stream::envelope(&UserRegistered { user_id: 7 })?;
+    stream::receive(&ada).await?;
+    stream::receive(&bob).await?;
 
     app.command(&format!("stream:forget-failure {}", ada.id))
         .await
@@ -679,7 +680,7 @@ async fn a_handler_s_own_tries_come_before_the_service_s_rule(_app: Application)
     // the service blocks by default; `forget_signup` tries three times, then defers
     *erasures.down_for.lock().expect("erasures") = 2;
 
-    streams::receive(&streams::envelope(&UserErased { user_id: 42 })?).await?;
+    stream::receive(&stream::envelope(&UserErased { user_id: 42 })?).await?;
 
     assert_eq!(*erasures.erased.lock().expect("erasures"), [42]);
 
@@ -690,9 +691,9 @@ async fn a_handler_s_own_tries_come_before_the_service_s_rule(_app: Application)
 async fn a_handler_s_own_rule_defers_once_its_tries_are_spent(app: Application) -> laravel::Result<()> {
     let erasures = laravel::resolve::<Erasures>().await?;
     *erasures.down_for.lock().expect("erasures") = 3;
-    let erased = streams::envelope(&UserErased { user_id: 42 })?;
+    let erased = stream::envelope(&UserErased { user_id: 42 })?;
 
-    streams::receive(&erased).await?;
+    stream::receive(&erased).await?;
 
     assert!(erasures.erased.lock().expect("erasures").is_empty());
     app.command("stream:list-failures")
@@ -722,10 +723,10 @@ async fn the_stream_s_options_come_before_the_service_s_settings(app: Applicatio
     let signups = laravel::resolve::<Signups>().await?;
     signups.down_for(42, 1);
     signups.down_for(7, 2);
-    let bob = streams::envelope(&UserRegistered { user_id: 7 })?;
+    let bob = stream::envelope(&UserRegistered { user_id: 7 })?;
 
-    streams::receive(&streams::envelope(&UserRegistered { user_id: 42 })?).await?;
-    streams::receive(&bob).await?;
+    stream::receive(&stream::envelope(&UserRegistered { user_id: 42 })?).await?;
+    stream::receive(&bob).await?;
 
     // Ada succeeds at her second try; Bob fails twice, and the stream defers him instead of blocking
     assert_eq!(signups.all(), [42]);
@@ -736,11 +737,11 @@ async fn the_stream_s_options_come_before_the_service_s_settings(app: Applicatio
 
 #[laravel::test(app = analytics)]
 async fn a_handler_behind_handle_once_runs_once_on_an_event_that_comes_back(_app: Application) -> laravel::Result<()> {
-    let invited = streams::envelope(&UserInvited { user_id: 42 })?;
+    let invited = stream::envelope(&UserInvited { user_id: 42 })?;
 
-    streams::receive(&invited).await?;
-    streams::receive(&invited).await?;
-    streams::receive(&streams::envelope(&UserInvited { user_id: 7 })?).await?;
+    stream::receive(&invited).await?;
+    stream::receive(&invited).await?;
+    stream::receive(&stream::envelope(&UserInvited { user_id: 7 })?).await?;
 
     assert_eq!(*laravel::resolve::<Mails>().await?.0.lock().expect("mails"), [42, 7]);
 
@@ -749,7 +750,7 @@ async fn a_handler_behind_handle_once_runs_once_on_an_event_that_comes_back(_app
 
 #[laravel::test(app = iam)]
 async fn an_event_of_an_undeclared_stream_isnt_emitted(_app: Application) -> laravel::Result<()> {
-    let streams = streams::fake().await;
+    let streams = stream::fake().await;
 
     let error = UserCopied { user_id: 42 }
         .emit()
@@ -796,7 +797,7 @@ async fn the_service_s_interceptors_run_at_the_four_moments_in_order(app: Applic
 
 #[laravel::test(app = analytics_intercepted)]
 async fn an_envelope_changed_at_its_emission_reaches_the_fake(_app: Application) -> laravel::Result<()> {
-    let streams = streams::fake().await;
+    let streams = stream::fake().await;
 
     UserRegistered { user_id: 42 }.emit().await?;
 
@@ -810,10 +811,10 @@ async fn an_envelope_changed_at_its_emission_reaches_the_fake(_app: Application)
 
 #[laravel::test(app = analytics_intercepted)]
 async fn a_handler_s_own_interceptor_runs_for_it_alone_after_the_service_s(_app: Application) -> laravel::Result<()> {
-    streams::receive(&streams::envelope(&UserRegistered { user_id: 42 })?).await?;
+    stream::receive(&stream::envelope(&UserRegistered { user_id: 42 })?).await?;
     assert!(!moments().await?.iter().any(|seen| seen == "audited"));
 
-    streams::receive(&streams::envelope(&UserErased { user_id: 42 })?).await?;
+    stream::receive(&stream::envelope(&UserErased { user_id: 42 })?).await?;
 
     let seen = moments().await?;
     let forget = seen.iter().position(|seen| seen == "handling forget_signup");
@@ -827,7 +828,7 @@ async fn a_handler_s_own_interceptor_runs_for_it_alone_after_the_service_s(_app:
 async fn a_retried_handler_runs_its_interceptors_at_each_try(_app: Application) -> laravel::Result<()> {
     *laravel::resolve::<Erasures>().await?.down_for.lock().expect("erasures") = 2;
 
-    streams::receive(&streams::envelope(&UserErased { user_id: 42 })?).await?;
+    stream::receive(&stream::envelope(&UserErased { user_id: 42 })?).await?;
 
     let audited = moments().await?.iter().filter(|seen| *seen == "audited").count();
     assert_eq!(audited, 3, "two failures, then the success");
@@ -1025,7 +1026,7 @@ async fn the_locale_of_ada_s_registration_reaches_the_handler_of_the_receiving_s
     let iam = propagating("iam");
     let envelope = iam
         .scope(async || -> laravel::Result<Envelope> {
-            let streams = streams::fake().await;
+            let streams = stream::fake().await;
             laravel::context::add("locale", "fr");
             UserWelcomed { user_id: 42 }.emit().await?;
 
@@ -1035,7 +1036,7 @@ async fn the_locale_of_ada_s_registration_reaches_the_handler_of_the_receiving_s
     assert_eq!(envelope.headers.get("context.locale").map(String::as_str), Some("\"fr\""));
 
     let notifications = propagating("notifications");
-    notifications.scope(async || streams::receive(&envelope).await).await?;
+    notifications.scope(async || stream::receive(&envelope).await).await?;
     let locales = notifications.resolve::<Locales>().await;
     assert_eq!(*locales.0.lock().expect("locales"), [Some("fr".to_owned())]);
 
@@ -1047,7 +1048,7 @@ async fn without_propagate_context_the_event_carries_no_context() -> laravel::Re
     let iam = service("iam").create();
     let envelope = iam
         .scope(async || -> laravel::Result<Envelope> {
-            let streams = streams::fake().await;
+            let streams = stream::fake().await;
             laravel::context::add("locale", "fr");
             UserWelcomed { user_id: 42 }.emit().await?;
 

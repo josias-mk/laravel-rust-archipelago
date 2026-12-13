@@ -9,9 +9,10 @@ use laravel::model::{Updated, create, model, update};
 use laravel::prelude::*;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
+use archipelago::ArchipelagoServiceProvider;
+use archipelago::config::Archipelago;
 use archipelago::shadow::{Keeper, shadow, shadowed};
 use archipelago::stream::{Envelope, send};
-use archipelago::{Archipelago, ArchipelagoServiceProvider};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -377,8 +378,8 @@ async fn a_test_announcement_goes_through_the_keeper(app: Application) -> larave
         "id": 2, "name": "Ada", "email": "ada@example.com", "locale": "fr", "email_verified_at": now, "updated_at": now,
     }))?;
 
-    archipelago::testing::shadows::announce(unverified).await?;
-    archipelago::testing::shadows::announce(verified).await?;
+    archipelago::testing::shadow::announce(unverified).await?;
+    archipelago::testing::shadow::announce(verified).await?;
 
     let kept = copy().await?;
     assert_eq!(kept.iter().map(|user| user.id).collect::<Vec<_>>(), [2], "only the mailable user is kept");

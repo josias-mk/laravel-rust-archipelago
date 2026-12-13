@@ -11,9 +11,11 @@ use laravel::foundation::ApplicationBuilder;
 use laravel::redis;
 use laravel::testing::prelude::*;
 use archipelago::stream::{Envelope, Event, Hold, Published, Pulled, Reader, StreamTransport};
-use archipelago::testing::streams;
-use archipelago::{Archipelago, ArchipelagoServiceProvider};
-use archipelago_stream_publisher_outbox::{OutboxPublisher, OutboxPublisherServiceProvider};
+use archipelago::ArchipelagoServiceProvider;
+use archipelago::config::Archipelago;
+use archipelago::testing::stream;
+use archipelago_stream_publisher_outbox::OutboxPublisherServiceProvider;
+use archipelago_stream_publisher_outbox::config::OutboxPublisher;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -258,7 +260,7 @@ async fn eventually(what: &str, check: impl Fn() -> bool) {
 async fn left_behind(user_ids: impl IntoIterator<Item = i64>) -> laravel::Result<()> {
     let a_minute_ago = laravel::now().timestamp().checked_sub(Duration::from_secs(60))?;
     for user_id in user_ids {
-        let event = streams::envelope(&UserRegistered { user_id })?;
+        let event = stream::envelope(&UserRegistered { user_id })?;
         db::table("event_stream_publications")
             .insert(values! {
                 event_id: event.id.as_str(),

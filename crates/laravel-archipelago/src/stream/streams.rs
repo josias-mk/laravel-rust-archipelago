@@ -11,7 +11,7 @@ use crate::stream::interceptors::PublishNext;
 use crate::stream::publishers::AnyPublisher;
 use crate::stream::{Envelope, Published, StreamInterceptors};
 use crate::sync::lock;
-use crate::testing::streams::FakeStreams;
+use crate::testing::stream::FakeStreams;
 
 pub(crate) struct Streams {
     app: Container,

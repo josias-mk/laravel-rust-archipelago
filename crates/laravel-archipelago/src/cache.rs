@@ -56,7 +56,7 @@ impl Default for DistributedStore {
 }
 
 // a test that replaced the `distributed` store keeps every connection in the replacement
-pub fn on(connection: &str) -> laravel::Result<Repository> {
+pub(crate) fn on(connection: &str) -> laravel::Result<Repository> {
     let config = laravel::config();
     let Some(StoreConfig::Custom(store)) = config.cache.stores.get(DRIVER) else {
         return laravel::cache::store(DRIVER);

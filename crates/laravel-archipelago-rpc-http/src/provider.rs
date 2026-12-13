@@ -1,7 +1,7 @@
 use laravel::config::{Config, Env};
 use laravel::container::{Container, Registrar};
 use laravel::foundation::ServiceProvider;
-use archipelago::Archipelago;
+use archipelago::config::Archipelago;
 
 use crate::config::RpcHttp;
 use crate::transport::HttpTransport;
