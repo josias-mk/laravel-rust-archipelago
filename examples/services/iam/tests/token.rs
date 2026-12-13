@@ -1,8 +1,11 @@
 use app::actions::issue_token::token_hash;
 use app::models::AccessToken;
 use app::rpc::find_user_by_token::find_user_by_token;
+use common::iam::IamCacheKey;
 use common::iam::rpc::FindUserByToken;
 use laravel::model::create;
+use laravel::redis::Commands;
+use laravel::redis::client::IntegerReplyOrNoOp;
 use laravel::testing::prelude::*;
 use laravel::time::ToSpan;
 use serde_json::{Value, json};
@@ -68,6 +71,35 @@ async fn an_expired_token_has_no_user(app: Application) -> laravel::Result<()> {
     create!(AccessToken { user_id: ada, token_hash: token_hash("old-token"), expires_at }).await?;
 
     assert_eq!(owner("old-token").await?, None);
+
+    Ok(())
+}
+
+fn with_gateway_cache() -> Application {
+    app::testing::configure()
+        .with_envs([("GATEWAY_REDIS_URL", "redis://127.0.0.1:6379/15")])
+        .create()
+}
+
+#[laravel::test(app = with_gateway_cache)]
+async fn the_gateway_finds_ada_s_token_in_gateway_cache_until_it_ends(app: Application) -> laravel::Result<()> {
+    let ada = register_ada(&app).await;
+    let expires_at = laravel::now().timestamp().checked_add(10.minutes())?;
+    create!(AccessToken { user_id: ada, token_hash: token_hash("ada-token"), expires_at }).await?;
+
+    assert_eq!(owner("ada-token").await?, Some(ada));
+
+    let mut redis = laravel::redis::connection("gateway")?;
+    let key = IamCacheKey::token(&token_hash("ada-token")).as_str().to_owned();
+    let kept = redis.get(&key).await?;
+    let left = redis.ttl(&key).await?;
+    redis.del(&key).await?;
+
+    assert_eq!(kept, Some(ada.to_string()));
+    let IntegerReplyOrNoOp::IntegerReply(left) = left else {
+        panic!("the answer is kept without an end: {left:?}");
+    };
+    assert!((1..=600).contains(&left), "kept {left} seconds, past the token's end in 600");
 
     Ok(())
 }

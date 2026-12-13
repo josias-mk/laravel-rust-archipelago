@@ -1,18 +1,23 @@
 // Package gatewayauth is a Traefik middleware that authenticates each request once, at the gateway, and sends
 // the service the X-Identity it trusts.
 //
-// The client's token is opaque: iam answers which user it opens, over RPC (the message FindUserByToken),
-// on every request, so a token iam forgot stops at once. The gateway signs `{sub, exp}` with its own secret.
+// The client's token is opaque: iam answers which user it opens, over RPC (the message FindUserByToken).
+// iam writes that answer in gateway-cache under the token's SHA-256, for as long as the token lives at most;
+// the gateway reads it there first, and asks iam only when the token isn't there. The gateway signs
+// `{sub, exp}` with its own secret.
 package gatewayauth
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/acme/gatewayauth/redis"
 	"github.com/acme/gatewayauth/rpc"
 	"github.com/acme/gatewayauth/trustedidentity"
 )
@@ -29,17 +34,27 @@ type Config struct {
 	IdentityTTL int `json:"identityTtl,omitempty"`
 	// Seconds the gateway waits for iam.
 	RpcTimeout int `json:"rpcTimeout,omitempty"`
+	// gateway-cache, which iam writes and the gateway reads; empty for no cache.
+	Redis         string `json:"redis,omitempty"`
+	RedisUser     string `json:"redisUser,omitempty"`
+	RedisPassword string `json:"redisPassword,omitempty"`
+	RedisDatabase int    `json:"redisDatabase,omitempty"`
+	// Seconds the gateway waits for gateway-cache.
+	RedisTimeout int `json:"redisTimeout,omitempty"`
+	// The prefix of the keys, followed by the token's SHA-256; the same in iam (IamCacheKey::token).
+	TokenKey string `json:"tokenKey,omitempty"`
 }
 
 // CreateConfig gives the defaults.
 func CreateConfig() *Config {
-	return &Config{Header: "X-Identity", IdentityTTL: 60, RpcTimeout: 3}
+	return &Config{Header: "X-Identity", IdentityTTL: 60, RpcTimeout: 3, RedisTimeout: 1, TokenKey: "iam:token:"}
 }
 
 type auth struct {
 	next   http.Handler
 	config *Config
 	iam    rpc.Client
+	cache  *redis.Server
 }
 
 // New builds the middleware.
@@ -48,10 +63,22 @@ func New(_ context.Context, next http.Handler, config *Config, _ string) (http.H
 		return nil, errors.New("gatewayauth: rpc, rpcSecret and gatewaySecret are required")
 	}
 
+	var cache *redis.Server
+	if config.Redis != "" {
+		cache = &redis.Server{
+			Address:  config.Redis,
+			User:     config.RedisUser,
+			Password: config.RedisPassword,
+			Database: config.RedisDatabase,
+			Timeout:  time.Duration(config.RedisTimeout) * time.Second,
+		}
+	}
+
 	return &auth{
 		next:   next,
 		config: config,
 		iam:    rpc.Client{Host: config.Rpc, Secret: config.RpcSecret, HTTP: &http.Client{Timeout: time.Duration(config.RpcTimeout) * time.Second}},
+		cache:  cache,
 	}, nil
 }
 
@@ -75,14 +102,12 @@ func (a *auth) identity(authorization string) string {
 		return ""
 	}
 
-	answer, ok := a.iam.Call("iam", 1, "find-user-by-token", map[string]any{"token": token}, time.Now())
+	id, ok := a.cached(token)
 	if !ok {
-		return ""
-	}
-
-	var id int64
-	if json.Unmarshal(answer, &id) != nil {
-		return ""
+		answer, ok := a.iam.Call("iam", 1, "find-user-by-token", map[string]any{"token": token}, time.Now())
+		if !ok || json.Unmarshal(answer, &id) != nil {
+			return ""
+		}
 	}
 
 	identity, err := trustedidentity.Sign(id, time.Now(), time.Duration(a.config.IdentityTTL)*time.Second, a.config.GatewaySecret)
@@ -91,4 +116,24 @@ func (a *auth) identity(authorization string) string {
 	}
 
 	return identity
+}
+
+// cached reads the user iam wrote for token in gateway-cache; an unreachable cache counts as a miss.
+func (a *auth) cached(token string) (int64, bool) {
+	if a.cache == nil {
+		return 0, false
+	}
+
+	hash := sha256.Sum256([]byte(token))
+	value, found, err := a.cache.Get(a.config.TokenKey + hex.EncodeToString(hash[:]))
+	if err != nil || !found {
+		return 0, false
+	}
+
+	var id int64
+	if json.Unmarshal([]byte(value), &id) != nil {
+		return 0, false
+	}
+
+	return id, true
 }

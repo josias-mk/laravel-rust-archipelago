@@ -8,6 +8,10 @@ http:
           rpc: {{ env "IAM_HOST" | default "http://127.0.0.1:9001" | quote }}
           rpcSecret: {{ env "RPC_SECRET" | quote }}
           gatewaySecret: {{ env "GATEWAY_SECRET" | quote }}
+          # gateway-cache, where iam writes who owns a token
+          redis: gateway-cache:6379
+          redisUser: gateway
+          redisPassword: {{ env "GATEWAY_CACHE_GATEWAY_PASSWORD" | quote }}
     # a service serves /api/v1/..., without its name
     strip-iam:
       stripPrefix:

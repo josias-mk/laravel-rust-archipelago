@@ -1,0 +1,176 @@
+# The example behind Traefik, the only way in: http://localhost:8000. The services' own ports stay
+# private; Traefik routes only /{service}/api, never the calls between services.
+# Three networks: `public` (Traefik, the services and iam-rpc, which Traefik asks who owns a token),
+# `internal` (the services, Postgres, Redis) and `gateway` (iam-rpc, Traefik and gateway-cache):
+# Traefik reaches neither Postgres nor the services' Redis.
+# docker compose -f examples/deploy/compose.yml up --build
+# One image per service; WITH_* choose what each container runs (supervisord.conf).
+# Development values only: in production, set real secrets.
+
+x-env: &env
+  APP_KEY: "base64:YXJjaGlwZWxhZ28tZXhhbXBsZS1rZXktMzJieXRlcyE="
+  DB_CONNECTION: postgres
+  RPC_SECRET: ${RPC_SECRET:-a-long-shared-secret}
+  GATEWAY_SECRET: ${GATEWAY_SECRET:-another-long-secret}
+  EVENT_STREAM_TRANSPORT_DRIVER: redis
+  # Shared Redis for the event stream and cached RPC answers.
+  REDIS_URL: redis://redis:6379
+  REDIS_DB: "5"
+
+x-build: &build
+  context: ../..
+  dockerfile: examples/deploy/Dockerfile
+
+x-service: &service
+  networks: [public, internal]
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  healthcheck:
+    test: ["CMD-SHELL", "curl -fs http://localhost:$${SERVER_PORT}/up"]
+    interval: 5s
+    timeout: 3s
+    retries: 10
+    start_period: 10s
+
+services:
+
+  postgres:
+    image: postgres:17
+    networks: [internal]
+    environment:
+      POSTGRES_PASSWORD: postgres
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    networks: [internal]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  iam:
+    <<: *service
+    build:
+      <<: *build
+      args:
+        SERVICE: iam
+    image: archipelago-example:iam
+    environment:
+      <<: *env
+      SERVICE_NAME: iam
+      SERVER_PORT: "8001"
+      DATABASE_URL: postgres://postgres:postgres@postgres/iam
+      WITH_PUBLISHER: "true"
+      WITH_CONSUMER: "true"
+      WITH_SCHEDULER: "true"
+
+  # iam's calls between services, from iam's image: they never wait behind the API's requests.
+  iam-rpc:
+    image: archipelago-example:iam
+    networks: [public, internal, gateway]
+    environment:
+      <<: *env
+      SERVICE_NAME: iam
+      RPC_HTTP_PORT: "9001"
+      DATABASE_URL: postgres://postgres:postgres@postgres/iam
+      # FindUserByToken writes its answer there for the gateway.
+      GATEWAY_REDIS_URL: redis://iam:${GATEWAY_CACHE_IAM_PASSWORD:-iam-password}@gateway-cache:6379
+      WITH_HTTP: "false"
+      WITH_RPC: "true"
+    depends_on:
+      iam:
+        condition: service_healthy
+      gateway-cache:
+        condition: service_healthy
+
+  analytics:
+    <<: *service
+    build:
+      <<: *build
+      args:
+        SERVICE: analytics
+    image: archipelago-example:analytics
+    environment:
+      <<: *env
+      SERVICE_NAME: analytics
+      SERVER_PORT: "8003"
+      DATABASE_URL: postgres://postgres:postgres@postgres/analytics
+      IAM_HOST: http://iam-rpc:9001
+      EVENT_STREAM_CONSUMER_ON_FAILURE: defer
+      WITH_PUBLISHER: "true"
+      WITH_CONSUMER: "true"
+      WITH_SCHEDULER: "true"
+
+  notifications:
+    <<: *service
+    build:
+      <<: *build
+      args:
+        SERVICE: notifications
+    image: archipelago-example:notifications
+    environment:
+      <<: *env
+      SERVICE_NAME: notifications
+      SERVER_PORT: "8002"
+      DATABASE_URL: postgres://postgres:postgres@postgres/notifications
+      WITH_PUBLISHER: "true"
+      WITH_CONSUMER: "true"
+      WITH_WORKER: "true"
+
+  # The owners of tokens, which only iam writes and only Traefik reads; nobody else joins `gateway`.
+  gateway-cache:
+    image: redis:7-alpine
+    networks: [gateway]
+    environment:
+      GATEWAY_CACHE_IAM_PASSWORD: ${GATEWAY_CACHE_IAM_PASSWORD:-iam-password}
+    command: [redis-server,
+      --user, default, "off",
+      --user, iam, "on", ">${GATEWAY_CACHE_IAM_PASSWORD:-iam-password}", "~iam:token:*", "+@connection", "+select", "+psetex", "+del", "+ping",
+      --user, gateway, "on", ">${GATEWAY_CACHE_GATEWAY_PASSWORD:-gateway-password}", "~iam:token:*", "+@connection", "+select", "+get"]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli --user iam --pass \"$$GATEWAY_CACHE_IAM_PASSWORD\" --no-auth-warning ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  traefik:
+    image: traefik:v3.6
+    networks: [public, gateway]
+    working_dir: /
+    environment:
+      RPC_SECRET: ${RPC_SECRET:-a-long-shared-secret}
+      GATEWAY_SECRET: ${GATEWAY_SECRET:-another-long-secret}
+      GATEWAY_CACHE_GATEWAY_PASSWORD: ${GATEWAY_CACHE_GATEWAY_PASSWORD:-gateway-password}
+      IAM_HOST: http://iam-rpc:9001
+      IAM_URL: http://iam:8001
+      NOTIFICATIONS_URL: http://notifications:8002
+      ANALYTICS_URL: http://analytics:8003
+    volumes:
+      - ../gateway/traefik/traefik.yml:/etc/traefik/traefik.yml:ro
+      - ../gateway/traefik/dynamic:/dynamic:ro
+      - ../gateway/plugins/auth:/plugins-local/src/github.com/acme/gatewayauth:ro
+    ports:
+      - "${GATEWAY_PORT:-8000}:8000"
+    depends_on:
+      iam:
+        condition: service_healthy
+      analytics:
+        condition: service_healthy
+      notifications:
+        condition: service_healthy
+      gateway-cache:
+        condition: service_healthy
+
+networks:
+  public:
+  internal:
+  gateway:

@@ -12,6 +12,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/acme/gatewayauth/redis/redistest"
 )
 
 // iam answers 42 for Ada's token and 404 for any other
@@ -101,5 +103,63 @@ func TestWithoutAKnownTokenTheServiceIsNeverReached(t *testing.T) {
 func TestTheGatewayDoesNotStartWithoutItsSecrets(t *testing.T) {
 	if _, err := New(context.Background(), http.NotFoundHandler(), CreateConfig(), "auth"); err == nil {
 		t.Error("a gateway without rpc, rpcSecret and gatewaySecret must not start")
+	}
+}
+
+func TestATokenIamWroteInGatewayCacheReachesTheServiceWithoutAskingIam(t *testing.T) {
+	asked := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked++
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer server.Close()
+
+	hash := sha256.Sum256([]byte("ada-token"))
+	cache := redistest.Serve(t, map[string]string{"0:iam:token:" + hex.EncodeToString(hash[:]): "42"})
+
+	config := CreateConfig()
+	config.Rpc, config.RpcSecret, config.GatewaySecret = server.URL, "a-secret", "another-secret"
+	config.Redis, config.RedisUser, config.RedisPassword = cache, "gateway", "a-password"
+	var reached *http.Request
+	handler, err := New(context.Background(), http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { reached = r }), config, "auth")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	request := httptest.NewRequest(http.MethodGet, "/analytics/api/v1/metrics", nil)
+	request.Header.Set("Authorization", "Bearer ada-token")
+	handler.ServeHTTP(httptest.NewRecorder(), request)
+
+	if reached == nil || asked != 0 {
+		t.Fatalf("reached %v, iam asked %d times; want the service reached and iam never asked", reached != nil, asked)
+	}
+
+	payload, _, _ := strings.Cut(reached.Header.Get("X-Identity"), ".")
+	decoded, _ := base64.RawURLEncoding.DecodeString(payload)
+	var claims map[string]int64
+	if err := json.Unmarshal(decoded, &claims); err != nil || claims["sub"] != 42 {
+		t.Errorf("claims = %s, want sub 42", decoded)
+	}
+}
+
+func TestATokenMissingFromGatewayCacheIsAskedToIam(t *testing.T) {
+	server := iam(t)
+	defer server.Close()
+
+	config := CreateConfig()
+	config.Rpc, config.RpcSecret, config.GatewaySecret = server.URL, "a-secret", "another-secret"
+	config.Redis, config.RedisUser = redistest.Serve(t, map[string]string{}), "gateway"
+	var reached *http.Request
+	handler, err := New(context.Background(), http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { reached = r }), config, "auth")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	request := httptest.NewRequest(http.MethodGet, "/analytics/api/v1/metrics", nil)
+	request.Header.Set("Authorization", "Bearer ada-token")
+	handler.ServeHTTP(httptest.NewRecorder(), request)
+
+	if reached == nil {
+		t.Fatal("iam knows Ada's token: the service must be reached")
 	}
 }

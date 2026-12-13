@@ -18,10 +18,10 @@ http:
   services:
     iam:
       loadBalancer:
-        servers: [{ url: "http://127.0.0.1:8001" }]
+        servers: [{ url: {{ env "IAM_URL" | default "http://127.0.0.1:8001" | quote }} }]
     notifications:
       loadBalancer:
-        servers: [{ url: "http://127.0.0.1:8002" }]
+        servers: [{ url: {{ env "NOTIFICATIONS_URL" | default "http://127.0.0.1:8002" | quote }} }]
     analytics:
       loadBalancer:
-        servers: [{ url: "http://127.0.0.1:8003" }]
+        servers: [{ url: {{ env "ANALYTICS_URL" | default "http://127.0.0.1:8003" | quote }} }]
