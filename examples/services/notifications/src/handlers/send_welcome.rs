@@ -22,7 +22,7 @@ pub async fn send_welcome(event: UserRegistered) -> laravel::Result<()> {
 
         // The queued mail is released only after the transaction commits.
         mail::to(&user.email)
-            .queue(Welcome { name: user.name.clone(), locale: user.locale.clone() })
+            .queue(Welcome { name: user.name.clone(), locale: user.locale })
             .await?;
 
         Ok(())

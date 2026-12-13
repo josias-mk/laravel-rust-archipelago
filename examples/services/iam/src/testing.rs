@@ -1,3 +1,4 @@
+use common::foundation::enums::Service;
 use laravel::Application;
 use laravel::config::cache::StoreConfig;
 use laravel::config::{Config, Env};
@@ -12,7 +13,7 @@ pub fn configure() -> ApplicationBuilder {
     crate::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_envs([
-            ("SERVICE_NAME", "iam"),
+            ("SERVICE_NAME", Service::Iam.name()),
             ("DATABASE_URL", "sqlite::memory:"),
             ("CACHE_STORE", "memory"),
             ("RPC_SECRET", "a-secret-for-tests"),

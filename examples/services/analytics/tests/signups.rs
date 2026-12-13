@@ -2,7 +2,7 @@ use app::models::Dataset;
 use common::iam::shadows::UserShadow;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
-use archipelago::testing::shadows;
+use archipelago::testing::shadow;
 use serde_json::json;
 
 #[laravel::test]
@@ -16,8 +16,8 @@ async fn signups_use_iams_creation_time_even_when_the_copy_arrives_later(app: Ap
         "created_at": "2026-12-10T10:15:00Z",
         "updated_at": "2026-12-10T11:00:00Z",
     }))?;
-    shadows::announce(ada.clone()).await?;
-    shadows::announce(ada).await?;
+    shadow::announce(ada.clone()).await?;
+    shadow::announce(ada).await?;
 
     app.command("analytics:compute").await.assert_successful();
     let first = Dataset::query().get().await?;
@@ -30,7 +30,7 @@ async fn signups_use_iams_creation_time_even_when_the_copy_arrives_later(app: Ap
         "created_at": "2026-12-10T10:30:00Z",
         "updated_at": "2026-12-10T12:00:00Z",
     }))?;
-    shadows::announce(bob).await?;
+    shadow::announce(bob).await?;
     app.command("analytics:compute").await.assert_successful();
     app.command("analytics:compute").await.assert_successful();
 
@@ -57,7 +57,7 @@ async fn announce_users(ada_created_at: &str, bob_created_at: &str) -> laravel::
             "created_at": created_at,
             "updated_at": laravel::now().timestamp(),
         }))?;
-        shadows::announce(user).await?;
+        shadow::announce(user).await?;
     }
     Ok(())
 }

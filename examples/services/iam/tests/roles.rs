@@ -1,6 +1,8 @@
 use app::actions::assign_role::assign_role;
-use app::models::{Role, User};
+use app::models::{Permission, Role, User};
+use app::rpc::grants::grants;
 use common::iam::IamCacheKey;
+use common::iam::rpc::Grants;
 use laravel::cache;
 use laravel::config::cache::StoreConfig;
 use laravel::model::create;
@@ -32,6 +34,24 @@ async fn giving_ada_a_role_forgets_the_permissions_kept_for_her(app: Application
     assert_eq!(ada.roles().count().await?, 1);
     assert!(!cache::store("distributed")?.has(kept.as_str()).await?);
     assert_eq!(laravel::config().cache.stores["distributed"], StoreConfig::Memory);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn ada_receives_each_permission_of_her_roles_once(app: Application) -> laravel::Result<()> {
+    let ada = register_ada(&app).await;
+    let analyst = create!(Role { name: "analyst" }).await?;
+    let auditor = create!(Role { name: "auditor" }).await?;
+    let read = create!(Permission { name: "statistics.read" }).await?;
+    let export = create!(Permission { name: "statistics.export" }).await?;
+    analyst.permissions().attach([read.id]).await?;
+    auditor.permissions().attach([read.id, export.id]).await?;
+    ada.roles().attach([analyst.id, auditor.id]).await?;
+
+    let granted = grants(Grants { user_id: ada.id }).await?;
+
+    assert_eq!(granted, Some(vec!["statistics.export".to_string(), "statistics.read".to_string()]));
 
     Ok(())
 }

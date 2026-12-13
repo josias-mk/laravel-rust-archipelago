@@ -4,7 +4,7 @@ use common::iam::events::UserRegistered;
 use common::iam::shadows::UserShadow;
 use laravel::mail;
 use laravel::testing::prelude::*;
-use archipelago::testing::{shadows, streams};
+use archipelago::testing::{shadow, stream};
 use serde_json::json;
 
 #[laravel::test]
@@ -18,13 +18,13 @@ async fn a_registration_is_welcomed_once(_app: Application) -> laravel::Result<(
         "created_at": laravel::now().timestamp(),
         "updated_at": laravel::now().timestamp(),
     }))?;
-    shadows::announce(ada).await?;
+    shadow::announce(ada).await?;
     let mails = mail::fake();
-    let _streams = streams::fake().await;
-    let envelope = streams::envelope(&UserRegistered { user_id: 42 })?;
+    let _streams = stream::fake().await;
+    let envelope = stream::envelope(&UserRegistered { user_id: 42 })?;
 
-    streams::receive(&envelope).await?;
-    streams::receive(&envelope).await?;
+    stream::receive(&envelope).await?;
+    stream::receive(&envelope).await?;
 
     assert_eq!(Notification::query().count().await?, 1);
     mails.assert_queued_times::<Welcome>(1);

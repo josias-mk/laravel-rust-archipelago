@@ -3,7 +3,7 @@ use common::foundation::config::Gateway;
 use common::iam::rpc::Grants;
 use common::iam::shadows::UserShadow;
 use laravel::testing::prelude::*;
-use archipelago::testing::{rpc, shadows};
+use archipelago::testing::{rpc, shadow};
 use serde_json::{Value, json};
 
 fn identity(app: &Application, id: i64) -> laravel::Result<String> {
@@ -28,7 +28,7 @@ async fn announced_users() -> laravel::Result<()> {
             "id": id, "name": name, "email": email, "locale": locale, "updated_at": laravel::now().timestamp(),
             "created_at": laravel::now().timestamp(),
         }))?;
-        shadows::announce(user).await?;
+        shadow::announce(user).await?;
     }
 
     Ok(())

@@ -1,15 +1,13 @@
 use laravel::context;
 use laravel::http::{Next, Request, Response, middleware};
 
+use crate::foundation::enums::Locale;
+
 #[middleware]
 pub async fn set_locale(request: Request, next: Next) -> laravel::Result<Response> {
-    // "fr-FR,fr;q=0.9,en;q=0.8" resolves to "fr".
     let locale = request
         .header("accept-language")
-        .and_then(|header| header.split([',', ';', '-']).next())
-        .map(str::trim)
-        .filter(|tag| !tag.is_empty())
-        .unwrap_or("en");
+        .map_or(Locale::default(), Locale::from_accept_language);
 
     context::add("locale", locale);
 

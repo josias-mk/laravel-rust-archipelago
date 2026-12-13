@@ -1,3 +1,4 @@
+use common::foundation::enums::Locale;
 use common::iam::events::UserRegistered;
 use laravel::context;
 use laravel::db;
@@ -12,8 +13,7 @@ pub async fn register_user(request: &RegisterRequest) -> laravel::Result<User> {
     let email = request.email.as_str();
     let password = request.password.as_str();
     // Set by set_locale when the request arrives.
-    let locale = context::get::<String>("locale").unwrap_or_else(|| "en".to_owned());
-    let locale = locale.as_str();
+    let locale = context::get::<Locale>("locale").unwrap_or_default();
 
     db::transaction(async |_tx| {
         let user = create!(User { name, email, password, locale }).await?;

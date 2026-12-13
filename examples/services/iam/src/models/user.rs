@@ -1,3 +1,4 @@
+use common::foundation::enums::Locale;
 use common::iam::shadows::UserShadow;
 use laravel::auth::{Authenticatable, RememberToken};
 use laravel::hash::PasswordHash;
@@ -15,7 +16,7 @@ pub struct User {
     pub name: String,
     pub email: String,
     // Locale recorded at registration.
-    pub locale: String,
+    pub locale: Locale,
     pub email_verified_at: Option<Timestamp>,
     #[serde(skip)]
     pub password: PasswordHash,

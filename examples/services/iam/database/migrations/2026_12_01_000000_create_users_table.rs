@@ -1,3 +1,4 @@
+use common::foundation::enums::Locale;
 use laravel::db::AnyTransaction;
 
 pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
@@ -7,7 +8,7 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
             table.string("name");
             table.string("email").unique();
             // Locale recorded at registration.
-            table.string("locale").default("en");
+            table.string("locale").default(Locale::default().code());
             table.timestamp("email_verified_at").nullable();
             table.string("password");
             table.remember_token();

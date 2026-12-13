@@ -4,13 +4,15 @@ use laravel::model::model;
 use laravel::time::Timestamp;
 use archipelago::shadow::shadow;
 
-#[shadow(service = "iam", source = "users", migrations = "src/iam/database/shadows/users")]
+use crate::foundation::enums::{Locale, Service};
+
+#[shadow(service = Service::Iam.name(), source = "users", migrations = "src/iam/database/shadows/users")]
 #[model(table = "iam_users")]
 pub struct UserShadow {
     pub id: i64,
     pub name: String,
     pub email: String,
-    pub locale: String,
+    pub locale: Locale,
     pub email_verified_at: Option<Timestamp>,
     pub created_at: Timestamp,
     // Source timestamp: ignore announcements older than the stored row.
