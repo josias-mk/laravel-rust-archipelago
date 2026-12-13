@@ -3,7 +3,7 @@ import { defineConfig } from 'vitepress'
 export default defineConfig({
   title: 'Laravel Archipelago',
   // GitHub Pages serves the site under the repository's name
-  base: '/laravel-archipelago/',
+  base: '/laravel-rust-archipelago/',
   description: 'Des applications Laravel Rust en microservices : appels signés, événements fiables, copies en lecture seule.',
   lang: 'fr-FR',
   cleanUrls: true,
