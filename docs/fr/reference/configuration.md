@@ -35,7 +35,8 @@ des signatures. Une durée plus courte empêche le démarrage de l'application.
 ### Cache distribué (option `distributed-cache`)
 
 Lues au démarrage pour le magasin de cache `distributed`, que le paquet déclare. Une autre connexion
-se choisit à l'appel, avec `.connection(nom).remember(…)` et `archipelago::cache::on(nom)`.
+se choisit à l'appel, avec `.connection(nom).remember(…)` ; pour y effacer, déclarez un magasin
+`distributed` sur cette connexion (`archipelago::config::DistributedStore`).
 
 | Variable | Défaut | Rôle |
 |---|---|---|
@@ -148,14 +149,15 @@ savent pas dire :
 
 ```rust
 // services/analytics/src/config/archipelago.rs, iam's address
+use common::foundation::enums::Service;
 use laravel::config::{Config, Env};
-use archipelago_rpc_http::RpcHttp;
+use archipelago_rpc_http::config::RpcHttp;
 
 pub fn archipelago(config: &mut Config, env: &Env) {
     // The HTTP driver configures the addresses analytics calls.
     config
         .section_mut::<RpcHttp>()
-        .service("iam", env.require::<String>("IAM_HOST"));
+        .service(Service::Iam.name(), env.require::<String>("IAM_HOST"));
 }
 ```
 
@@ -195,16 +197,17 @@ cette variante montre la déclaration d'un flux supplémentaire :
 
 ```rust
 // services/analytics/src/config/archipelago.rs, with declared streams
+use common::foundation::enums::Service;
 use laravel::config::{Config, Env};
 use laravel::time::ToSpan;
-use archipelago::Archipelago;
+use archipelago::config::Archipelago;
 use archipelago::stream::{OnHandleFailure, Stream};
-use archipelago_rpc_http::RpcHttp;
+use archipelago_rpc_http::config::RpcHttp;
 
 pub fn archipelago(config: &mut Config, env: &Env) {
     config
         .section_mut::<RpcHttp>()
-        .service("iam", env.require::<String>("IAM_HOST"));
+        .service(Service::Iam.name(), env.require::<String>("IAM_HOST"));
     config
         .section_mut::<Archipelago>()
         .stream(

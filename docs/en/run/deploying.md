@@ -5,16 +5,25 @@ whatever the tool.
 
 ## A service's processes
 
-| Process | Command | When |
-|---|---|---|
-| HTTP server | `./notifications` | HTTP requests |
-| internal call server | `./notifications rpc:serve` | answers to signed calls |
-| sending resumption | `./notifications stream:publish` | `outbox` sending |
-| event handling | `./notifications stream:consume` | received events |
-| queued mail handling | `./notifications queue:work` | queued mails |
-| scheduling | `./notifications schedule:run` | every minute |
+A service is one binary. Without an argument, it serves HTTP requests; with a command, it runs that
+command.
 
-Migrations run before startup: `./notifications migrate --force`.
+| Process | Command | For a service that… |
+|---|---|---|
+| HTTP server | `./iam` | receives HTTP requests |
+| internal call server | `./iam rpc:serve` | has `#[answers]` answers |
+| sending resumption | `./iam stream:publish` | sends with `outbox` |
+| event handling | `./iam stream:consume` | has handlers, keeps a copy, or owns copied data |
+| queue handling | `./iam queue:work` | queues jobs or mails |
+| scheduling | `./iam schedule:work` | has scheduled tasks |
+
+`schedule:work` runs without stopping and starts the tasks due every minute. With a cron, run
+`schedule:run` every minute instead.
+
+Migrations run before startup: `./iam migrate --force`.
+
+The example's deployment in containers is in `examples/deploy/`:
+`docker compose -f examples/deploy/compose.yml up --build`.
 
 ## What the services must have in common
 

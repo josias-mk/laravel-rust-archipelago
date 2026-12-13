@@ -21,6 +21,7 @@ passe et les jetons restent chez `iam`.
 
 ```rust
 // services/iam/src/models/user.rs
+use common::foundation::enums::Locale;
 use common::iam::shadows::UserShadow;
 use laravel::auth::{Authenticatable, RememberToken};
 use laravel::hash::PasswordHash;
@@ -36,7 +37,7 @@ pub struct User {
     pub name: String,
     pub email: String,
     // Locale recorded at registration.
-    pub locale: String,
+    pub locale: Locale,
     pub email_verified_at: Option<Timestamp>,
     #[serde(skip)]
     pub password: PasswordHash,
@@ -73,13 +74,15 @@ use laravel::model::model;
 use laravel::time::Timestamp;
 use archipelago::shadow::shadow;
 
-#[shadow(service = "iam", source = "users", migrations = "src/iam/database/shadows/users")]
+use crate::foundation::enums::{Locale, Service};
+
+#[shadow(service = Service::Iam.name(), source = "users", migrations = "src/iam/database/shadows/users")]
 #[model(table = "iam_users")]
 pub struct UserShadow {
     pub id: i64,
     pub name: String,
     pub email: String,
-    pub locale: String,
+    pub locale: Locale,
     pub email_verified_at: Option<Timestamp>,
     pub created_at: Timestamp,
     // Source timestamp: ignore announcements older than the stored row.
@@ -139,7 +142,7 @@ suffit. `laravel migrate` crée alors la table, et `stream:consume` la tient à 
 // services/notifications/src/config/archipelago.rs
 use common::iam::shadows::UserShadow;
 use laravel::config::{Config, Env};
-use archipelago::Archipelago;
+use archipelago::config::Archipelago;
 
 pub fn archipelago(config: &mut Config, _env: &Env) {
     // notifications keeps a copy of iam's users.
@@ -206,19 +209,20 @@ pub use welcome::Welcome;
 
 ```rust
 // services/notifications/src/mail/welcome.rs
+use common::foundation::enums::Locale;
 use laravel::mail::{Mailable, Message};
 use laravel::view::{data, view};
 
 pub struct Welcome {
     pub name: String,
-    pub locale: String,
+    pub locale: Locale,
 }
 
 impl Mailable for Welcome {
     fn build(&self) -> laravel::Result<Message> {
-        let (subject, template) = match self.locale.as_str() {
-            "fr" => ("Bienvenue", "mail.welcome-fr"),
-            _ => ("Welcome", "mail.welcome-en"),
+        let (subject, template) = match self.locale {
+            Locale::Fr => ("Bienvenue", "mail.welcome-fr"),
+            Locale::En => ("Welcome", "mail.welcome-en"),
         };
 
         Ok(Message::new()
@@ -267,7 +271,7 @@ pub async fn send_welcome(event: UserRegistered) -> laravel::Result<()> {
 
         // The queued mail is released only after the transaction commits.
         mail::to(&user.email)
-            .queue(Welcome { name: user.name.clone(), locale: user.locale.clone() })
+            .queue(Welcome { name: user.name.clone(), locale: user.locale })
             .await?;
 
         Ok(())
@@ -341,7 +345,7 @@ impl Keeper for MailableUsers {
 ```rust
 // services/notifications/src/config/archipelago.rs, using this Keeper instead of UserShadow
 use laravel::config::{Config, Env};
-use archipelago::Archipelago;
+use archipelago::config::Archipelago;
 
 use crate::shadows::mailable_users::MailableUsers;
 

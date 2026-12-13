@@ -64,6 +64,7 @@ L'inscription est une action, appelée par le contrôleur :
 
 ```rust
 // services/iam/src/actions/register_user.rs
+use common::foundation::enums::Locale;
 use common::iam::events::UserRegistered;
 use laravel::context;
 use laravel::db;
@@ -78,8 +79,7 @@ pub async fn register_user(request: &RegisterRequest) -> laravel::Result<User> {
     let email = request.email.as_str();
     let password = request.password.as_str();
     // Set by set_locale when the request arrives.
-    let locale = context::get::<String>("locale").unwrap_or_else(|| "en".to_owned());
-    let locale = locale.as_str();
+    let locale = context::get::<Locale>("locale").unwrap_or_default();
 
     db::transaction(async |_tx| {
         let user = create!(User { name, email, password, locale }).await?;
@@ -103,6 +103,7 @@ parte dans cette langue :
 
 ```rust
 // services/iam/database/migrations/2026_12_01_000000_create_users_table.rs
+use common::foundation::enums::Locale;
 use laravel::db::AnyTransaction;
 
 pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
@@ -112,7 +113,7 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
             table.string("name");
             table.string("email").unique();
             // Locale recorded at registration.
-            table.string("locale").default("en");
+            table.string("locale").default(Locale::default().code());
             table.timestamp("email_verified_at").nullable();
             table.string("password");
             table.remember_token();
@@ -322,8 +323,8 @@ fn analytics_maintenance(schedule: &mut Schedule) {
 }
 ```
 
-La planification tourne avec `./analytics schedule:run`, chaque minute (voir
-[déployer](/fr/run/deploying)). Le contrôleur ne lit que les résultats dans `datasets` pour un
+La planification tourne avec `./analytics schedule:work`, qui lance les tâches dues chaque minute
+(voir [déployer](/fr/run/deploying)). Le contrôleur ne lit que les résultats dans `datasets` pour un
 utilisateur qui en a la [permission](/fr/talk/calls#analytics-verifie-l-identite-et-la-permission) :
 
 ```rust
@@ -515,6 +516,22 @@ iam : UserRegistered                              notifications
 | `receiving` | le récepteur | un événement, du `pull` à sa confirmation |
 | `handling` | le récepteur | chaque essai de chaque handler |
 
+Chaque intercepteur a un début, avant `next.run()`, et une fin, après. Le schéma ci-dessus montre la
+réception `direct`, où `handling` tourne à l'intérieur de `receiving`. Avec `inbox`, l'événement est
+confirmé dès que sa ligne par handler est écrite, et `send_welcome` tourne après la fin de `receiving` :
+
+```
+direct                          inbox
+pull                            pull
+receiving : début               receiving : début
+  handling : début                ligne écrite
+    send_welcome                receiving : fin
+  handling : fin                acknowledge
+receiving : fin                 handling : début
+acknowledge                       send_welcome
+                                handling : fin
+```
+
 `notifications` mesure le temps de chaque traitement, pour en suivre la moyenne :
 
 ```rust
@@ -570,7 +587,7 @@ Pour mesurer seulement `send_welcome`, la fonction porte la marque
 déclarés sur la fonction. Si un essai échoue, l'interception `handling` est exécutée de nouveau à
 l'essai suivant. Les intercepteurs tournent aussi avec
 [le fake des tests](/fr/run/testing) : `emitting` et `publishing` à l'émission, `receiving` et
-`handling` avec `streams::receive`.
+`handling` avec `stream::receive`.
 
 ## Traiter en tâche de fond
 

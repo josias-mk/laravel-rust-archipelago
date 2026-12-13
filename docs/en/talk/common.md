@@ -16,6 +16,7 @@ common/
     ├── lib.rs
     ├── foundation/                    what every service uses
     │   ├── auth/                      X-Identity, the guard, permission checks
+    │   ├── enums/                     the languages the example writes in, each service's name
     │   ├── http/middleware/           the visitor's language
     │   └── provider.rs                what foundation adds to each service
     ├── analytics/                     the permissions analytics checks
@@ -76,6 +77,7 @@ pub mod notifications;
 // common/src/foundation/mod.rs
 pub mod auth;
 pub mod config;
+pub mod enums;
 pub mod http;
 mod provider;
 
@@ -165,15 +167,13 @@ the function, which would conflict with a module of the same name.
 use laravel::context;
 use laravel::http::{Next, Request, Response, middleware};
 
+use crate::foundation::enums::Locale;
+
 #[middleware]
 pub async fn set_locale(request: Request, next: Next) -> laravel::Result<Response> {
-    // "fr-FR,fr;q=0.9,en;q=0.8" resolves to "fr".
     let locale = request
         .header("accept-language")
-        .and_then(|header| header.split([',', ';', '-']).next())
-        .map(str::trim)
-        .filter(|tag| !tag.is_empty())
-        .unwrap_or("en");
+        .map_or(Locale::default(), Locale::from_accept_language);
 
     context::add("locale", locale);
 
@@ -181,7 +181,64 @@ pub async fn set_locale(request: Request, next: Next) -> laravel::Result<Respons
 }
 ```
 
-`iam` [keeps this language](/en/talk/events#iam-announces) with the user who signs up.
+`iam` [keeps this language](/en/talk/events#iam-announces) with the user who signs up. A language
+the example doesn't write in, such as German, becomes English:
+
+```rust
+// common/src/foundation/enums/locale.rs
+use laravel::Enum;
+use serde::{Deserialize, Serialize};
+
+// The languages the example writes in; any other language falls back to English.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "lowercase")]
+pub enum Locale {
+    #[default]
+    En,
+    Fr,
+}
+
+impl Locale {
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::En => "en",
+            Self::Fr => "fr",
+        }
+    }
+
+    // "fr-FR,fr;q=0.9,en;q=0.8" gives Fr: the first language the request asks for.
+    pub fn from_accept_language(header: &str) -> Self {
+        match header.split([',', ';', '-']).next().map(str::trim) {
+            Some("fr") => Self::Fr,
+            _ => Self::En,
+        }
+    }
+}
+```
+
+The services' names are written once, in `Service`. `#[rpc]` and `#[shadow]` accept for `service`
+a string or a constant such as `Service::Iam.name()`:
+
+```rust
+// common/src/foundation/enums/service.rs
+// The example's services, by the name each one runs under as SERVICE_NAME.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Service {
+    Iam,
+    Analytics,
+    Notifications,
+}
+
+impl Service {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Iam => "iam",
+            Self::Analytics => "analytics",
+            Self::Notifications => "notifications",
+        }
+    }
+}
+```
 
 ## What doesn't go in
 

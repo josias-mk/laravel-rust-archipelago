@@ -183,36 +183,66 @@ use laravel::validation::Validate;
 use archipelago::rpc::Message;
 use serde::{Deserialize, Serialize};
 
+use crate::foundation::enums::Service;
+
 // The token's user; no answer for an unknown or expired token.
 #[derive(Message, Serialize, Deserialize, Validate)]
-#[rpc(service = "iam", answer = i64)]
+#[rpc(service = Service::Iam.name(), answer = i64)]
 pub struct FindUserByToken {
     #[validate(required)]
     pub token: String,
 }
 ```
 
+When `iam` finds the token, it also keeps the answer for the gateway, until the token ends, in the
+`gateway` cache store: the `distributed` store on `gateway-cache`, a Redis that only the gateway reads
+(`services/iam/src/config/cache.rs`). The gateway looks for the token there first and calls `iam`
+only when it isn't there.
+
 ```rust
 // services/iam/src/rpc/find_user_by_token.rs
+use std::time::Duration;
+
+use common::iam::IamCacheKey;
 use common::iam::rpc::FindUserByToken;
 use archipelago::rpc::answers;
+use laravel::cache;
 
 use crate::actions::issue_token::token_hash;
 use crate::models::AccessToken;
 
 #[answers]
 pub async fn find_user_by_token(message: FindUserByToken) -> laravel::Result<Option<i64>> {
+    let hash = token_hash(&message.token);
     let token = AccessToken::query()
-        .filter(AccessToken::token_hash.eq(token_hash(&message.token)))
+        .filter(AccessToken::token_hash.eq(hash.clone()))
         .filter(AccessToken::expires_at.gt(laravel::now().timestamp()))
         .first()
         .await?;
 
+    if let Some(token) = &token
+        && let Err(error) = remember_for_gateway(&hash, token).await
+    {
+        tracing::warn!(%error, "gateway-cache didn't keep the answer; the gateway will ask iam again");
+    }
+
     Ok(token.map(|token| token.user_id))
+}
+
+// The gateway reads the answer there next time, until the token ends.
+async fn remember_for_gateway(hash: &str, token: &AccessToken) -> laravel::Result<()> {
+    let left = token.expires_at.as_second() - laravel::now().timestamp().as_second();
+    let Ok(left) = u64::try_from(left) else {
+        return Ok(());
+    };
+
+    cache::store("gateway")?
+        .put(IamCacheKey::token(hash).as_str(), token.user_id, Duration::from_secs(left))
+        .await
 }
 ```
 
-`iam` declares these two files in `src/rpc/mod.rs` (`pub mod find_user_by_token;`) and `common` in
+`iam` declares this file in `src/rpc/mod.rs` (`pub mod find_user_by_token;`) and `common` in
 `src/iam/rpc/mod.rs`, like [`Grants`](/en/talk/calls#iam-answers).
 
 ## Calling a service
@@ -346,68 +376,100 @@ func Sign(id int64, now time.Time, ttl time.Duration, secret string) (string, er
 
 ## The gateway module
 
-The authentication plugin reads the token in `Authorization: Bearer`, asks `iam` for the matching user,
-and signs `X-Identity` before passing the request on. Without a token or with an unknown token, the
-plugin answers 401 before reaching the target application. The plugin removes the `X-Identity` header
-sent by the client before adding the signed identity.
+The authentication plugin reads the token in `Authorization: Bearer`, looks for its owner in
+`gateway-cache`, then asks `iam` if it isn't there, and signs `X-Identity` before passing the request
+on. Without a token or with an unknown token, the plugin answers 401 before reaching the target
+application. The plugin removes the `X-Identity` header sent by the client before adding the signed
+identity. If `gateway-cache` doesn't answer, the plugin asks `iam`.
 
 ```go
 // gateway/plugins/auth/plugin.go
-// Package gatewayauth verifies tokens with iam and forwards a signed identity.
+// Package gatewayauth is a Traefik middleware that authenticates each request once, at the gateway, and sends
+// the service the X-Identity it trusts.
+//
+// The client's token is opaque: iam answers which user it opens, over RPC (the message FindUserByToken).
+// iam writes that answer in gateway-cache under the token's SHA-256, for as long as the token lives at most;
+// the gateway reads it there first, and asks iam only when the token isn't there. The gateway signs
+// `{sub, exp}` with its own secret.
 package gatewayauth
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/acme/gatewayauth/redis"
 	"github.com/acme/gatewayauth/rpc"
 	"github.com/acme/gatewayauth/trustedidentity"
 )
 
-// Config holds plugin settings from Traefik's dynamic configuration.
+// Config is the middleware's settings, from Traefik's dynamic configuration.
 type Config struct {
-	// iam RPC address and shared signing secret.
+	// Where iam answers its messages over RPC, and the secret every service signs them with.
 	Rpc       string `json:"rpc,omitempty"`
 	RpcSecret string `json:"rpcSecret,omitempty"`
-	// X-Identity signing secret shared with receiving applications.
+	// The secret that signs X-Identity, the same in every service (GATEWAY_SECRET).
 	GatewaySecret string `json:"gatewaySecret,omitempty"`
 	Header        string `json:"header,omitempty"`
-	// X-Identity lifetime in seconds.
+	// Seconds an X-Identity lives.
 	IdentityTTL int `json:"identityTtl,omitempty"`
-	// Maximum wait for iam's reply, in seconds.
+	// Seconds the gateway waits for iam.
 	RpcTimeout int `json:"rpcTimeout,omitempty"`
+	// gateway-cache, which iam writes and the gateway reads; empty for no cache.
+	Redis         string `json:"redis,omitempty"`
+	RedisUser     string `json:"redisUser,omitempty"`
+	RedisPassword string `json:"redisPassword,omitempty"`
+	RedisDatabase int    `json:"redisDatabase,omitempty"`
+	// Seconds the gateway waits for gateway-cache.
+	RedisTimeout int `json:"redisTimeout,omitempty"`
+	// The prefix of the keys, followed by the token's SHA-256; the same in iam (IamCacheKey::token).
+	TokenKey string `json:"tokenKey,omitempty"`
 }
 
-// CreateConfig supplies default settings.
+// CreateConfig gives the defaults.
 func CreateConfig() *Config {
-	return &Config{Header: "X-Identity", IdentityTTL: 60, RpcTimeout: 3}
+	return &Config{Header: "X-Identity", IdentityTTL: 60, RpcTimeout: 3, RedisTimeout: 1, TokenKey: "iam:token:"}
 }
 
 type auth struct {
 	next   http.Handler
 	config *Config
 	iam    rpc.Client
+	cache  *redis.Server
 }
 
-// New builds the gateway authentication middleware.
+// New builds the middleware.
 func New(_ context.Context, next http.Handler, config *Config, _ string) (http.Handler, error) {
 	if config.Rpc == "" || config.RpcSecret == "" || config.GatewaySecret == "" {
 		return nil, errors.New("gatewayauth: rpc, rpcSecret and gatewaySecret are required")
+	}
+
+	var cache *redis.Server
+	if config.Redis != "" {
+		cache = &redis.Server{
+			Address:  config.Redis,
+			User:     config.RedisUser,
+			Password: config.RedisPassword,
+			Database: config.RedisDatabase,
+			Timeout:  time.Duration(config.RedisTimeout) * time.Second,
+		}
 	}
 
 	return &auth{
 		next:   next,
 		config: config,
 		iam:    rpc.Client{Host: config.Rpc, Secret: config.RpcSecret, HTTP: &http.Client{Timeout: time.Duration(config.RpcTimeout) * time.Second}},
+		cache:  cache,
 	}, nil
 }
 
 func (a *auth) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
-	// Forward only the identity signed by the gateway.
+	// The client's own X-Identity is never trusted.
 	req.Header.Del(a.config.Header)
 
 	identity := a.identity(req.Header.Get("Authorization"))
@@ -426,14 +488,12 @@ func (a *auth) identity(authorization string) string {
 		return ""
 	}
 
-	answer, ok := a.iam.Call("iam", 1, "find-user-by-token", map[string]any{"token": token}, time.Now())
+	id, ok := a.cached(token)
 	if !ok {
-		return ""
-	}
-
-	var id int64
-	if json.Unmarshal(answer, &id) != nil {
-		return ""
+		answer, ok := a.iam.Call("iam", 1, "find-user-by-token", map[string]any{"token": token}, time.Now())
+		if !ok || json.Unmarshal(answer, &id) != nil {
+			return ""
+		}
 	}
 
 	identity, err := trustedidentity.Sign(id, time.Now(), time.Duration(a.config.IdentityTTL)*time.Second, a.config.GatewaySecret)
@@ -443,7 +503,29 @@ func (a *auth) identity(authorization string) string {
 
 	return identity
 }
+
+// cached reads the user iam wrote for token in gateway-cache; an unreachable cache counts as a miss.
+func (a *auth) cached(token string) (int64, bool) {
+	if a.cache == nil {
+		return 0, false
+	}
+
+	hash := sha256.Sum256([]byte(token))
+	value, found, err := a.cache.Get(a.config.TokenKey + hex.EncodeToString(hash[:]))
+	if err != nil || !found {
+		return 0, false
+	}
+
+	var id int64
+	if json.Unmarshal([]byte(value), &id) != nil {
+		return 0, false
+	}
+
+	return id, true
+}
 ```
+
+The plugin's small Redis client is in `examples/gateway/plugins/auth/redis/client.go`.
 
 Traefik loads the module and its settings, then routes: registration and login are open, the rest
 goes through `auth`. Only the `/{service}/api` routes are routed; the call routes (`/{service}/rpc/…`)
@@ -480,6 +562,10 @@ http:
           rpc: {{ env "IAM_HOST" | default "http://127.0.0.1:9001" | quote }}
           rpcSecret: {{ env "RPC_SECRET" | quote }}
           gatewaySecret: {{ env "GATEWAY_SECRET" | quote }}
+          # gateway-cache, where iam writes who owns a token
+          redis: gateway-cache:6379
+          redisUser: gateway
+          redisPassword: {{ env "GATEWAY_CACHE_GATEWAY_PASSWORD" | quote }}
     # Applications receive /api/v1/ routes without the service-name prefix.
     strip-iam:
       stripPrefix:
@@ -514,13 +600,13 @@ http:
   services:
     iam:
       loadBalancer:
-        servers: [{ url: "http://127.0.0.1:8001" }]
+        servers: [{ url: {{ env "IAM_URL" | default "http://127.0.0.1:8001" | quote }} }]
     notifications:
       loadBalancer:
-        servers: [{ url: "http://127.0.0.1:8002" }]
+        servers: [{ url: {{ env "NOTIFICATIONS_URL" | default "http://127.0.0.1:8002" | quote }} }]
     analytics:
       loadBalancer:
-        servers: [{ url: "http://127.0.0.1:8003" }]
+        servers: [{ url: {{ env "ANALYTICS_URL" | default "http://127.0.0.1:8003" | quote }} }]
 ```
 
 `gateway/plugins/auth/go.mod` and `.traefik.yml` declare the module (`github.com/acme/gatewayauth`).

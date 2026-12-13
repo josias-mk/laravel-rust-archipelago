@@ -17,6 +17,7 @@ laravel-archipelago-rpc-http = "0.3"
 | `RPC_HTTP_HOST` | the value of `SERVER_HOST` | address `rpc:serve` listens on |
 | `RPC_HTTP_PORT` | empty | port required to start receiving with `rpc:serve` |
 | `RPC_HTTP_SIGNATURE_TTL` | 30 s | largest accepted gap between the signed timestamp and the time of receipt |
+| `RPC_HTTP_MAX_BODY_SIZE` | 2 MB | largest body of a call; above it, a 413 answer |
 
 `RPC_SECRET` and `RPC_HTTP_PATH` must be the same in all the services and in the gateway. The secret is
 used to compute the signature; the recipient computes it again on the received timestamp, path,

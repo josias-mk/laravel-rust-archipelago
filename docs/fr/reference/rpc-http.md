@@ -17,6 +17,7 @@ laravel-archipelago-rpc-http = "0.3"
 | `RPC_HTTP_HOST` | la valeur de `SERVER_HOST` | adresse sur laquelle `rpc:serve` écoute |
 | `RPC_HTTP_PORT` | vide | port obligatoire pour démarrer la réception avec `rpc:serve` |
 | `RPC_HTTP_SIGNATURE_TTL` | 30 s | écart maximal accepté entre l'horodatage signé et l'heure de réception |
+| `RPC_HTTP_MAX_BODY_SIZE` | 2 Mo | taille maximale du corps d'un appel ; au-delà, réponse 413 |
 
 `RPC_SECRET` et `RPC_HTTP_PATH` doivent être identiques dans tous les services et dans la passerelle.
 Le secret sert à calculer la signature ; le destinataire refait ce calcul sur l'horodatage, le chemin,

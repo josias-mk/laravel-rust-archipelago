@@ -44,8 +44,8 @@ Redis s'en sert ainsi :
 
 | Variable | Défaut | Chez Redis |
 |---|---|---|
-| `EVENT_STREAM_CONSUMER_WAIT_TIME` | 5 s | `BLOCK` de `XREADGROUP`, sur une connexion à part ; sans réponse après le double, la connexion est tenue pour perdue |
-| `EVENT_STREAM_CONSUMER_PULL_SIZE` | 50 | `COUNT` de chaque `XREADGROUP` et `XAUTOCLAIM`, et des `XPENDING` de la prise de main du lecteur unique |
+| `EVENT_STREAM_CONSUMER_WAIT_TIME` | 5 s | `BLOCK` de `XREADGROUP` sur le flux, sur une connexion à part ; sans réponse après le double, la connexion est tenue pour perdue |
+| `EVENT_STREAM_CONSUMER_PULL_SIZE` | 50 | événements rendus au plus par un `pull`, relances comprises |
 | `EVENT_STREAM_CONSUMER_TAKEOVER_TIME` | 60 s | plusieurs lecteurs : délai de `XAUTOCLAIM`, et silence au-delà duquel un processus sans événement en cours quitte le groupe ; lecteur unique : durée de la clé du lecteur |
 | `EVENT_STREAM_CONSUMER_HANDLE_ONCE_TIME` | 7 jours | durée de la clé `consumptions:{event_id}:{handler}` d'un traitement `handle_once` |
 
@@ -54,7 +54,7 @@ sous ce nom chaque événement qu'il lui donne, jusqu'à sa confirmation.
 
 | Opération du transport | Chez Redis |
 |---|---|
-| `pull` | `XAUTOCLAIM`, puis `XREADGROUP` sur le flux et les relances |
+| `pull` | `XAUTOCLAIM`, puis `XREADGROUP`, sur le flux puis sur les relances |
 | `renew` | `XCLAIM` de ce que ce processus tient encore |
 | `acknowledge` | `XACK` ; une relance est aussi effacée |
 | `release` | rien : l'entrée reste à ce processus, relue en premier |

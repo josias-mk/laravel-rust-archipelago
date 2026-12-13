@@ -75,16 +75,17 @@ cette déclaration pendant la configuration de l'application :
 
 ```rust
 // services/analytics/src/config/archipelago.rs
+use common::foundation::enums::Service;
 use common::iam::shadows::UserShadow;
 use laravel::config::{Config, Env};
-use archipelago::Archipelago;
-use archipelago_rpc_http::RpcHttp;
+use archipelago::config::Archipelago;
+use archipelago_rpc_http::config::RpcHttp;
 
 pub fn archipelago(config: &mut Config, env: &Env) {
     // The HTTP driver configures the addresses analytics calls.
     config
         .section_mut::<RpcHttp>()
-        .service("iam", env.require::<String>("IAM_HOST"));
+        .service(Service::Iam.name(), env.require::<String>("IAM_HOST"));
     // The authenticated request user is read from this copy.
     config.section_mut::<Archipelago>().keep::<UserShadow>();
 }
@@ -132,8 +133,8 @@ DB_CONNECTION=postgres
 DATABASE_URL=postgres://postgres@127.0.0.1/analytics
 IAM_HOST=http://127.0.0.1:9001
 # Use the same values in all services; share RPC_SECRET with the gateway too.
-RPC_SECRET=un-long-secret-partage
-GATEWAY_SECRET=un-autre-long-secret
+RPC_SECRET=a-long-shared-secret
+GATEWAY_SECRET=another-long-secret
 EVENT_STREAM_TRANSPORT_DRIVER=redis
 # Shared Redis for the event stream and cached RPC answers.
 REDIS_URL=redis://127.0.0.1:6379

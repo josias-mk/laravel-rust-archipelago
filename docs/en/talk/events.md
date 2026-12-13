@@ -63,6 +63,7 @@ Signing up is an action, called by the controller:
 
 ```rust
 // services/iam/src/actions/register_user.rs
+use common::foundation::enums::Locale;
 use common::iam::events::UserRegistered;
 use laravel::context;
 use laravel::db;
@@ -77,8 +78,7 @@ pub async fn register_user(request: &RegisterRequest) -> laravel::Result<User> {
     let email = request.email.as_str();
     let password = request.password.as_str();
     // Set by set_locale when the request arrives.
-    let locale = context::get::<String>("locale").unwrap_or_else(|| "en".to_owned());
-    let locale = locale.as_str();
+    let locale = context::get::<Locale>("locale").unwrap_or_default();
 
     db::transaction(async |_tx| {
         let user = create!(User { name, email, password, locale }).await?;
@@ -102,6 +102,7 @@ that language:
 
 ```rust
 // services/iam/database/migrations/2026_12_01_000000_create_users_table.rs
+use common::foundation::enums::Locale;
 use laravel::db::AnyTransaction;
 
 pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
@@ -111,7 +112,7 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
             table.string("name");
             table.string("email").unique();
             // Locale recorded at registration.
-            table.string("locale").default("en");
+            table.string("locale").default(Locale::default().code());
             table.timestamp("email_verified_at").nullable();
             table.string("password");
             table.remember_token();
@@ -321,7 +322,8 @@ fn analytics_maintenance(schedule: &mut Schedule) {
 }
 ```
 
-The schedule runs with `./analytics schedule:run`, every minute (see [deploying](/en/run/deploying)).
+The schedule runs with `./analytics schedule:work`, which starts the tasks due every minute (see
+[deploying](/en/run/deploying)).
 The controller only reads the results in `datasets`, for a user who has the
 [permission](/en/talk/calls#analytics-checks-the-identity-and-the-permission):
 
@@ -514,6 +516,22 @@ iam: UserRegistered                               notifications
 | `receiving` | the receiver | one event, from `pull` to its acknowledgement |
 | `handling` | the receiver | each try of each handler |
 
+Each interceptor has a start, before `next.run()`, and an end, after it. The diagram above shows
+`direct` receiving, where `handling` runs inside `receiving`. With `inbox`, the event is acknowledged
+as soon as its row per handler is written, and `send_welcome` runs after the end of `receiving`:
+
+```
+direct                          inbox
+pull                            pull
+receiving: start                receiving: start
+  handling: start                 row written
+    send_welcome                receiving: end
+  handling: end                 acknowledge
+receiving: end                  handling: start
+acknowledge                       send_welcome
+                                handling: end
+```
+
 `notifications` measures the time of each handling, to follow its average:
 
 ```rust
@@ -568,7 +586,7 @@ To measure only `send_welcome`, the function carries the `#[stream_handler(inter
 marker. The global interceptors wrap the interceptors declared on the function. If a try fails, the
 `handling` interception runs again on the next try. Interceptors also run with
 [the test fake](/en/run/testing): `emitting` and `publishing` on emit, `receiving` and `handling` with
-`streams::receive`.
+`stream::receive`.
 
 ## Handling in the background
 

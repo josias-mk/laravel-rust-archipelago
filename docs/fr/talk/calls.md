@@ -36,9 +36,11 @@ use laravel::validation::Validate;
 use archipelago::rpc::Message;
 use serde::{Deserialize, Serialize};
 
+use crate::foundation::enums::Service;
+
 // Permissions granted by the user's roles.
 #[derive(Message, Serialize, Deserialize, Validate)]
-#[rpc(service = "iam", answer = Vec<String>)]
+#[rpc(service = Service::Iam.name(), answer = Vec<String>)]
 pub struct Grants {
     #[validate(min_value(1))]
     pub user_id: i64,
@@ -162,35 +164,79 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
 }
 ```
 
+Les modèles d'`iam` déclarent ces liens : une permission a ses rôles, un rôle a ses permissions et
+ses utilisateurs. Laravel Rust trouve chaque table de jointure d'après les noms des deux modèles, par
+ordre alphabétique : `permission_role` et `role_user`.
+
+```rust
+// services/iam/src/models/permission.rs
+use laravel::model::{BelongsToMany, model};
+use laravel::time::Timestamp;
+
+use crate::models::Role;
+
+#[model]
+pub struct Permission {
+    pub id: i64,
+    pub name: String,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+
+    #[belongs_to_many]
+    pub roles: BelongsToMany<Role>,
+}
+```
+
+```rust
+// services/iam/src/models/role.rs
+use laravel::model::{BelongsToMany, model};
+use laravel::time::Timestamp;
+
+use crate::models::{Permission, User};
+
+#[model]
+pub struct Role {
+    pub id: i64,
+    pub name: String,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+
+    #[belongs_to_many]
+    pub permissions: BelongsToMany<Permission>,
+    #[belongs_to_many]
+    pub users: BelongsToMany<User>,
+}
+```
+
 Une fonction marquée `#[answers]` répond au message qu'elle reçoit. Le paquet sert la route.
 
 ```rust
 // services/iam/src/rpc/mod.rs, alongside existing answers
-mod grants;
+pub mod grants;
 ```
 
 ```rust
 // services/iam/src/rpc/grants.rs
 use common::iam::rpc::Grants;
-use laravel::db::{self, col};
+use laravel::model::Relation;
 use archipelago::rpc::answers;
+
+use crate::models::{Permission, Role, User};
 
 #[answers]
 pub async fn grants(message: Grants) -> laravel::Result<Option<Vec<String>>> {
-    let mut names: Vec<String> = db::table("permissions as p")
-        .join("permission_role as pr", col("pr.permission_id").eq(col("p.id")))
-        .join("role_user as ru", col("ru.role_id").eq(col("pr.role_id")))
-        .filter(col("ru.user_id").eq(message.user_id))
-        .pluck::<String>("p.name")
+    let names = Permission::query()
+        .has_where(Permission::roles, Role::users.exists_where(User::id.eq(message.user_id)))
+        .order_by(Permission::name)
+        .pluck(Permission::name)
         .await?;
-
-    // Two roles may grant the same permission.
-    names.sort();
-    names.dedup();
 
     Ok(Some(names))
 }
 ```
+
+`has_where` garde les permissions dont au moins un rôle appartient à l'utilisateur, comme
+`whereHas('roles.users', …)` en Laravel. Une permission donnée par deux rôles ne sort qu'une fois.
 
 ```rust
 // services/iam/src/lib.rs, alongside existing modules
@@ -325,7 +371,7 @@ pub async fn allows(user_id: i64, permission: &str) -> laravel::Result<Access> {
     if IamClient::has_permission(user_id, permission).await? {
         Ok(Access::allow())
     } else {
-        Ok(Access::deny("Cette action demande une permission que vous n'avez pas."))
+        Ok(Access::deny("This action needs a permission you don't have."))
     }
 }
 ```
@@ -428,8 +474,31 @@ La réponse va dans le magasin de cache `distributed`, que le paquet déclare (v
 [Le Redis commun](/fr/understand/service#le-redis-commun)). Contrairement au magasin `redis` de
 Laravel, il n'écrit pas le préfixe de l'application devant la clé : la clé `iam:grants:42` est la
 même chez `analytics`, qui garde, et chez `iam`, qui efface. Pour garder sur une autre connexion Redis
-que celle du magasin, `.connection(nom).remember(clé, durée)` ; le propriétaire efface alors avec
-`archipelago::cache::on(nom)?.forget(clé)`.
+que celle du magasin, `.connection(nom).remember(clé, durée)`. Pour écrire ou effacer sur cette
+connexion, un service déclare un magasin `distributed` dessus et s'en sert par son nom, comme de tout
+magasin de Laravel. C'est ce que fait `iam` pour `gateway-cache`, le Redis que lit la passerelle
+([le module de la passerelle](/fr/talk/other-languages#le-module-de-la-passerelle)) :
+
+```rust
+// services/iam/src/config/cache.rs
+use archipelago::config::DistributedStore;
+use laravel::config::cache::StoreConfig;
+use laravel::config::redis::ConnectionConfig;
+use laravel::config::{Config, Env};
+
+// gateway-cache, apart from the services' Redis: only iam writes it, only the gateway reads it.
+pub fn cache(config: &mut Config, env: &Env) {
+    if let Some(url) = env.get::<String>("GATEWAY_REDIS_URL") {
+        config.redis.add_connection("gateway", ConnectionConfig::new(url));
+        config.cache.add_store(
+            "gateway",
+            StoreConfig::custom("distributed").settings(DistributedStore::new().connection("gateway")),
+        );
+    }
+}
+```
+
+`iam` y écrit ensuite avec `cache::store("gateway")`.
 
 Gardez ce qui est lu souvent et change rarement. Ne gardez pas ce qui doit être exact à chaque
 demande : un jeton qu'on vient de révoquer doit cesser de fonctionner immédiatement.
@@ -485,9 +554,11 @@ use laravel::validation::Validate;
 use archipelago::rpc::Message;
 use serde::{Deserialize, Serialize};
 
+use crate::foundation::enums::Service;
+
 // Version 1 returned permissions for every service.
 #[derive(Message, Serialize, Deserialize, Validate)]
-#[rpc(service = "iam", name = "grants", version = 2, answer = Vec<String>)]
+#[rpc(service = Service::Iam.name(), name = "grants", version = 2, answer = Vec<String>)]
 pub struct GrantsV2 {
     #[validate(min_value(1))]
     pub user_id: i64,
@@ -607,21 +678,18 @@ Pour cette seule réponse, une liste vide n'ajoute aucun intercepteur ; les inte
 ```rust
 // services/iam/src/rpc/grants.rs, without a response-specific interceptor
 use common::iam::rpc::Grants;
-use laravel::db::{self, col};
+use laravel::model::Relation;
 use archipelago::rpc::answers;
+
+use crate::models::{Permission, Role, User};
 
 #[answers(interceptors = [])]
 pub async fn grants(message: Grants) -> laravel::Result<Option<Vec<String>>> {
-    let mut names: Vec<String> = db::table("permissions as p")
-        .join("permission_role as pr", col("pr.permission_id").eq(col("p.id")))
-        .join("role_user as ru", col("ru.role_id").eq(col("pr.role_id")))
-        .filter(col("ru.user_id").eq(message.user_id))
-        .pluck::<String>("p.name")
+    let names = Permission::query()
+        .has_where(Permission::roles, Role::users.exists_where(User::id.eq(message.user_id)))
+        .order_by(Permission::name)
+        .pluck(Permission::name)
         .await?;
-
-    // Two roles may grant the same permission.
-    names.sort();
-    names.dedup();
 
     Ok(Some(names))
 }

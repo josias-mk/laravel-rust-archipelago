@@ -339,6 +339,9 @@ name = "laravel-archipelago-stream-transport-nats"
 version = "0.1.0"
 edition = "2024"
 
+[lib]
+name = "archipelago_stream_transport_nats"
+
 [dependencies]
 laravel-rust = { version = "0.1", default-features = false }
 laravel-archipelago = "0.3"
@@ -525,8 +528,8 @@ impl StreamTransport for NatsStreamTransport {
             .await?;
         let mut pulled = Vec::new();
         while let Some(message) = batch.next().await {
-            let message = message?;
-            let position = message.info()?.stream_sequence.to_string();
+            let message = message.map_err(nats)?;
+            let position = message.info().map_err(nats)?.stream_sequence.to_string();
             let envelope: Envelope = serde_json::from_slice(&message.payload)?;
             self.held.lock().expect("held").insert(position.clone(), message);
             pulled.push(Pulled {
@@ -546,7 +549,7 @@ impl StreamTransport for NatsStreamTransport {
             let message = self.held.lock().expect("held").get(&event.position).cloned();
             holds.push(match message {
                 Some(message) => {
-                    message.ack_with(AckKind::Progress).await?;
+                    message.ack_with(AckKind::Progress).await.map_err(nats)?;
                     Hold::Held
                 }
                 None => Hold::Lost,
@@ -560,7 +563,7 @@ impl StreamTransport for NatsStreamTransport {
         let Some(message) = self.take(pulled) else {
             return Ok(Hold::Lost);
         };
-        message.ack().await?;
+        message.ack().await.map_err(nats)?;
 
         Ok(Hold::Held)
     }
@@ -569,10 +572,15 @@ impl StreamTransport for NatsStreamTransport {
         let Some(message) = self.take(pulled) else {
             return Ok(Hold::Lost);
         };
-        message.ack_with(AckKind::Nak(None)).await?;
+        message.ack_with(AckKind::Nak(None)).await.map_err(nats)?;
 
         Ok(Hold::Held)
     }
+}
+
+// async-nats gives some errors boxed, which `?` can't turn into a laravel::Error
+fn nats(error: Box<dyn std::error::Error + Send + Sync>) -> laravel::Error {
+    laravel::Error::msg(error.to_string())
 }
 ```
 
@@ -588,6 +596,9 @@ la bibliothèque prend le nom du service dans la section `Archipelago`.
 name = "laravel-archipelago-rpc-nats"
 version = "0.1.0"
 edition = "2024"
+
+[lib]
+name = "archipelago_rpc_nats"
 
 [dependencies]
 laravel-rust = { version = "0.1", default-features = false }
@@ -724,7 +735,7 @@ pub async fn listen(url: &str, service: &str) -> laravel::Result<()> {
 // laravel-archipelago-rpc-nats/src/listen_command.rs
 use laravel::config::Section;
 use laravel::console::{Console, command};
-use archipelago::Archipelago;
+use archipelago::config::Archipelago;
 
 use crate::{RpcNats, listen};
 
@@ -735,7 +746,7 @@ pub async fn nats_listen(
     archipelago: Section<Archipelago>,
     nats: Section<RpcNats>,
 ) -> laravel::Result<()> {
-    console.line(format!("{} écoute ses appels sur {}", archipelago.name, nats.url));
+    console.line(format!("{} answers its calls on {}", archipelago.name, nats.url));
 
     listen(&nats.url, &archipelago.name).await
 }

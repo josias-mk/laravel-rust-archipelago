@@ -5,16 +5,25 @@ déploiement doit garantir, quel que soit l'outil.
 
 ## Les processus d'un service
 
-| Processus | Commande | Quand |
-|---|---|---|
-| serveur HTTP | `./notifications` | demandes HTTP |
-| serveur des appels internes | `./notifications rpc:serve` | réponses aux appels signés |
-| reprise des envois | `./notifications stream:publish` | envoi `outbox` |
-| traitement des événements | `./notifications stream:consume` | événements reçus |
-| traitement des mails en file | `./notifications queue:work` | mails mis en file |
-| planification | `./notifications schedule:run` | chaque minute |
+Un service est un seul binaire. Sans argument, il sert les demandes HTTP ; avec une commande, il
+lance cette commande.
 
-Les migrations passent avant le démarrage : `./notifications migrate --force`.
+| Processus | Commande | Pour un service qui… |
+|---|---|---|
+| serveur HTTP | `./iam` | reçoit des demandes HTTP |
+| serveur des appels internes | `./iam rpc:serve` | a des réponses `#[answers]` |
+| reprise des envois | `./iam stream:publish` | envoie avec `outbox` |
+| traitement des événements | `./iam stream:consume` | a des handlers, garde une copie, ou possède des données copiées |
+| traitement des files | `./iam queue:work` | met des jobs ou des mails en file |
+| planification | `./iam schedule:work` | a des tâches planifiées |
+
+`schedule:work` tourne sans s'arrêter et lance les tâches dues chaque minute. Avec un cron, lancez
+plutôt `schedule:run` chaque minute.
+
+Les migrations passent avant le démarrage : `./iam migrate --force`.
+
+Le déploiement de l'exemple dans des conteneurs est dans `examples/deploy/` :
+`docker compose -f examples/deploy/compose.yml up --build`.
 
 ## Ce que les services doivent avoir en commun
 

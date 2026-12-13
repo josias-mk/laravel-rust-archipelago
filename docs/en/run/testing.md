@@ -15,7 +15,7 @@ use common::iam::events::UserRegistered;
 use common::iam::shadows::UserShadow;
 use laravel::mail;
 use laravel::testing::prelude::*;
-use archipelago::testing::{shadows, streams};
+use archipelago::testing::{shadow, stream};
 use serde_json::json;
 
 #[laravel::test]
@@ -29,13 +29,13 @@ async fn a_registration_is_welcomed_once(_app: Application) -> laravel::Result<(
         "created_at": laravel::now().timestamp(),
         "updated_at": laravel::now().timestamp(),
     }))?;
-    shadows::announce(ada).await?;
+    shadow::announce(ada).await?;
     let mails = mail::fake();
-    let _streams = streams::fake().await;
-    let envelope = streams::envelope(&UserRegistered { user_id: 42 })?;
+    let _streams = stream::fake().await;
+    let envelope = stream::envelope(&UserRegistered { user_id: 42 })?;
 
-    streams::receive(&envelope).await?;
-    streams::receive(&envelope).await?;
+    stream::receive(&envelope).await?;
+    stream::receive(&envelope).await?;
 
     assert_eq!(Notification::query().count().await?, 1);
     mails.assert_queued_times::<Welcome>(1);
@@ -53,12 +53,12 @@ sets the second delivery aside: a single notification is created and a single ma
 // services/iam/tests/registration.rs
 use common::iam::events::UserRegistered;
 use laravel::testing::prelude::*;
-use archipelago::testing::streams;
+use archipelago::testing::stream;
 use serde_json::json;
 
 #[laravel::test]
 async fn registering_announces_the_user(app: Application) {
-    let streams = streams::fake().await;
+    let streams = stream::fake().await;
 
     app.post("/api/v1/register")
         .json(json!({ "name": "Ada", "email": "ada@example.com", "password": "correct-horse" }))
@@ -69,7 +69,7 @@ async fn registering_announces_the_user(app: Application) {
 }
 ```
 
-In Ada's signup test, `streams::fake()` replaces the sending of events with in-memory storage. After the
+In Ada's signup test, `stream::fake()` replaces the sending of events with in-memory storage. After the
 signup transaction commits, the `streams` variable lets you check that `UserRegistered` was emitted
 without sending this event to Redis. A rolled-back transaction adds no event to this list.
 
@@ -91,7 +91,7 @@ use common::foundation::config::Gateway;
 use common::iam::rpc::Grants;
 use common::iam::shadows::UserShadow;
 use laravel::testing::prelude::*;
-use archipelago::testing::{rpc, shadows};
+use archipelago::testing::{rpc, shadow};
 use serde_json::{Value, json};
 
 fn identity(app: &Application, id: i64) -> laravel::Result<String> {
@@ -116,7 +116,7 @@ async fn announced_users() -> laravel::Result<()> {
             "id": id, "name": name, "email": email, "locale": locale, "updated_at": laravel::now().timestamp(),
             "created_at": laravel::now().timestamp(),
         }))?;
-        shadows::announce(user).await?;
+        shadow::announce(user).await?;
     }
 
     Ok(())
@@ -189,7 +189,7 @@ async fn the_metrics_read_what_compute_wrote(app: Application) -> laravel::Resul
 }
 ```
 
-`shadows::announce` sends the announcement as `iam` does: the package writes it in the copy, through the
+`shadow::announce` sends the announcement as `iam` does: the package writes it in the copy, through the
 service's `Keeper`. A test can't write the copy itself, since the copy refuses any write except the
 package's.
 

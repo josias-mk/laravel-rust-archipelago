@@ -44,8 +44,8 @@ uses it this way:
 
 | Variable | Default | At Redis |
 |---|---|---|
-| `EVENT_STREAM_CONSUMER_WAIT_TIME` | 5 s | `BLOCK` of `XREADGROUP`, on a separate connection; without an answer after twice that, the connection is considered lost |
-| `EVENT_STREAM_CONSUMER_PULL_SIZE` | 50 | `COUNT` of each `XREADGROUP` and `XAUTOCLAIM`, and of the `XPENDING` of the single reader's takeover |
+| `EVENT_STREAM_CONSUMER_WAIT_TIME` | 5 s | `BLOCK` of `XREADGROUP` on the stream, on a separate connection; without an answer after twice that, the connection is considered lost |
+| `EVENT_STREAM_CONSUMER_PULL_SIZE` | 50 | most events a `pull` returns, retries included |
 | `EVENT_STREAM_CONSUMER_TAKEOVER_TIME` | 60 s | several readers: `XAUTOCLAIM` delay, and silence after which a process with no event in progress leaves the group; single reader: lifetime of the reader key |
 | `EVENT_STREAM_CONSUMER_HANDLE_ONCE_TIME` | 7 days | lifetime of the `consumptions:{event_id}:{handler}` key of a `handle_once` handling |
 
@@ -54,7 +54,7 @@ notes under this name each event it gives it, until it is confirmed.
 
 | Transport operation | At Redis |
 |---|---|
-| `pull` | `XAUTOCLAIM`, then `XREADGROUP` on the stream and the retries |
+| `pull` | `XAUTOCLAIM`, then `XREADGROUP`, on the stream then on the retries |
 | `renew` | `XCLAIM` of what this process still holds |
 | `acknowledge` | `XACK`; a retry is also erased |
 | `release` | nothing: the entry stays with this process, read again first |
