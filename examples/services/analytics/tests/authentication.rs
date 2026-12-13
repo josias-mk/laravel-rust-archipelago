@@ -3,7 +3,7 @@ use common::foundation::config::Gateway;
 use common::iam::rpc::Grants;
 use common::iam::shadows::UserShadow;
 use laravel::testing::prelude::*;
-use laravel_archipelago::testing::{rpc, shadows};
+use archipelago::testing::{rpc, shadows};
 use serde_json::{Value, json};
 
 fn identity(app: &Application, id: i64) -> laravel::Result<String> {

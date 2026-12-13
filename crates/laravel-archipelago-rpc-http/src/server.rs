@@ -6,7 +6,7 @@ use laravel::axum::http::HeaderMap;
 use laravel::axum::response::{IntoResponse, Response};
 use laravel::axum::routing::post;
 use laravel::console::{Console, command};
-use laravel_archipelago::Archipelago;
+use archipelago::Archipelago;
 use tracing::Instrument;
 
 use crate::RpcHttp;
@@ -30,7 +30,7 @@ async fn answer(
     body: Bytes,
 ) -> Response {
     let span = tracing::info_span!("rpc", otel.kind = "server", rpc.message = %message, rpc.version = version, url.path = uri.path());
-    laravel_archipelago::__private::continue_trace(
+    archipelago::__private::continue_trace(
         &span,
         headers.iter().filter_map(|(name, value)| Some((name.as_str(), value.to_str().ok()?))),
     );
@@ -74,9 +74,9 @@ mod tests {
     use laravel::testing::MakesHttpRequests;
     use laravel::time::ToSpan;
     use laravel::validation::Validate;
-    use laravel_archipelago::rpc::{self, Message, PropagateContext, answers};
-    use laravel_archipelago::testing;
-    use laravel_archipelago::{ArchipelagoServiceProvider, WithInterceptors};
+    use archipelago::rpc::{self, Message, PropagateContext, answers};
+    use archipelago::testing;
+    use archipelago::{ArchipelagoServiceProvider, WithInterceptors};
     use serde::{Deserialize, Serialize};
     use serde_json::json;
 

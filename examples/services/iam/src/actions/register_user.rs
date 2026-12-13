@@ -2,7 +2,7 @@ use common::iam::events::UserRegistered;
 use laravel::context;
 use laravel::db;
 use laravel::model::create;
-use laravel_archipelago::stream::Event;
+use archipelago::stream::Event;
 
 use crate::http::handlers::auth::RegisterRequest;
 use crate::models::User;

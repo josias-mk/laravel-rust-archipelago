@@ -21,7 +21,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub use laravel_archipelago_macros::{Event, stream_handler};
+pub use archipelago_macros::{Event, stream_handler};
 
 pub use self::consumer::Consumer;
 pub use self::handlers::{HandlerOptions, OnHandleFailure};

@@ -10,6 +10,9 @@ readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
 
+[lib]
+name = "archipelago_stream_transport_redis"
+
 [dependencies]
 laravel-archipelago.workspace = true
 laravel-rust = { workspace = true, features = ["redis"] }

@@ -2,7 +2,7 @@ use laravel::config::redis::{ConnectionConfig, Redis};
 use laravel::config::{Config, Env};
 use laravel::container::{Container, Registrar};
 use laravel::foundation::ServiceProvider;
-use laravel_archipelago::Archipelago;
+use archipelago::Archipelago;
 
 use crate::NAME;
 use crate::config::{OutboxPublisher, RelayDriver};
@@ -55,7 +55,7 @@ impl ServiceProvider for OutboxPublisherServiceProvider {
 }
 
 // a service has `outbox` once it registered this provider, which sets the OutboxPublisher section
-laravel_archipelago::stream_publisher! {
+archipelago::stream_publisher! {
     name: NAME,
     enabled: |config: &Config| config.get::<OutboxPublisher>().is_some(),
     make: |app: Container| async move {

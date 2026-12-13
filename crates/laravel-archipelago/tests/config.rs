@@ -4,10 +4,10 @@ use laravel::Application;
 use laravel::config::Config;
 use laravel::container::Container;
 use laravel::foundation::ApplicationBuilder;
-use laravel_archipelago::rpc::{Call, RpcTransport};
-use laravel_archipelago::stream::{OnHandleFailure, Stream};
-use laravel_archipelago::wait::Backoff;
-use laravel_archipelago::{AnswerStore, Archipelago, ArchipelagoServiceProvider};
+use archipelago::rpc::{Call, RpcTransport};
+use archipelago::stream::{OnHandleFailure, Stream};
+use archipelago::wait::Backoff;
+use archipelago::{AnswerStore, Archipelago, ArchipelagoServiceProvider};
 use serde_json::Value;
 
 // a call driver of this test only: an application has it once its configuration holds the Loopback section
@@ -20,7 +20,7 @@ impl RpcTransport for Loopback {
     }
 }
 
-laravel_archipelago::rpc_transport! {
+archipelago::rpc_transport! {
     name: "loopback",
     enabled: |config: &Config| config.get::<Loopback>().is_some(),
     make: |_app: Container| async { Ok(Loopback) },

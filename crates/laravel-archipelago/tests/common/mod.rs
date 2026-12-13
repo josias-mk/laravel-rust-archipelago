@@ -3,8 +3,8 @@
 use laravel::Application;
 use laravel::foundation::ApplicationBuilder;
 use laravel::validation::Validate;
-use laravel_archipelago::ArchipelagoServiceProvider;
-use laravel_archipelago::rpc::Message;
+use archipelago::ArchipelagoServiceProvider;
+use archipelago::rpc::Message;
 use serde::{Deserialize, Serialize};
 
 // the permissions a user holds through their roles

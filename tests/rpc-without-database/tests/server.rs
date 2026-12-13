@@ -7,8 +7,8 @@ use laravel::Application;
 use laravel::config::{Config, Env};
 use laravel::http::client;
 use laravel::time::ToSpan;
-use laravel_archipelago::rpc::{self, Unavailable};
-use laravel_archipelago_rpc_http::RpcHttp;
+use archipelago::rpc::{self, Unavailable};
+use archipelago_rpc_http::RpcHttp;
 
 const SECRET: &str = "a-secret-for-tests";
 

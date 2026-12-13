@@ -3,7 +3,7 @@ use common::iam::shadows::UserShadow;
 use common::notifications::events::MailSent;
 use laravel::model::create;
 use laravel::{db, mail};
-use laravel_archipelago::stream::{Event, stream_handler};
+use archipelago::stream::{Event, stream_handler};
 
 use crate::mail::Welcome;
 use crate::models::Notification;

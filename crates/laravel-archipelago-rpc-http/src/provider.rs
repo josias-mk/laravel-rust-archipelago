@@ -1,7 +1,7 @@
 use laravel::config::{Config, Env};
 use laravel::container::{Container, Registrar};
 use laravel::foundation::ServiceProvider;
-use laravel_archipelago::Archipelago;
+use archipelago::Archipelago;
 
 use crate::config::RpcHttp;
 use crate::transport::HttpTransport;
@@ -37,7 +37,7 @@ impl ServiceProvider for RpcHttpServiceProvider {
 }
 
 // a service has `http` once it registered this provider, which sets the RpcHttp section
-laravel_archipelago::rpc_transport! {
+archipelago::rpc_transport! {
     name: "http",
     enabled: |config: &Config| config.get::<RpcHttp>().is_some(),
     make: |app: Container| async move {

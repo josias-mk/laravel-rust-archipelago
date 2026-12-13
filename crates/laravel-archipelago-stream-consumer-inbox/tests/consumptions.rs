@@ -7,10 +7,10 @@ use laravel::container::Inject;
 use laravel::db::{self, col, values};
 use laravel::testing::prelude::*;
 use laravel::time::{Dates, Timestamp, ToSpan};
-use laravel_archipelago::stream::{Event, send, stream_handler};
-use laravel_archipelago::testing::streams;
-use laravel_archipelago::{Archipelago, ArchipelagoServiceProvider};
-use laravel_archipelago_stream_consumer_inbox::InboxConsumerServiceProvider;
+use archipelago::stream::{Event, send, stream_handler};
+use archipelago::testing::streams;
+use archipelago::{Archipelago, ArchipelagoServiceProvider};
+use archipelago_stream_consumer_inbox::InboxConsumerServiceProvider;
 use serde::{Deserialize, Serialize};
 
 const INBOX: &str = "event_stream_consumptions";

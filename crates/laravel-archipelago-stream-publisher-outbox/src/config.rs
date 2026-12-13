@@ -2,7 +2,7 @@ use std::str::FromStr;
 
 use laravel::config::Section;
 use laravel::time::ExactDuration;
-use laravel_archipelago::wait::Backoff;
+use archipelago::wait::Backoff;
 
 // what only the outbox publisher reads
 #[derive(Debug, Clone, Section)]

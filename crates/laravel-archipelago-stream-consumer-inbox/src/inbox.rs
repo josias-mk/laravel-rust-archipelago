@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use laravel::db::{self, col, values};
 use laravel::time::Timestamp;
-use laravel_archipelago::stream::handling::{self, Handler};
-use laravel_archipelago::stream::{AnyStreamTransport, Consumer, Envelope, Failure, OnHandleFailure, Pulled, Reader};
+use archipelago::stream::handling::{self, Handler};
+use archipelago::stream::{AnyStreamTransport, Consumer, Envelope, Failure, OnHandleFailure, Pulled, Reader};
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 

@@ -10,10 +10,10 @@ use laravel::db::{self, col, values};
 use laravel::foundation::ApplicationBuilder;
 use laravel::redis;
 use laravel::testing::prelude::*;
-use laravel_archipelago::stream::{Envelope, Event, Hold, Published, Pulled, Reader, StreamTransport};
-use laravel_archipelago::testing::streams;
-use laravel_archipelago::{Archipelago, ArchipelagoServiceProvider};
-use laravel_archipelago_stream_publisher_outbox::{OutboxPublisher, OutboxPublisherServiceProvider};
+use archipelago::stream::{Envelope, Event, Hold, Published, Pulled, Reader, StreamTransport};
+use archipelago::testing::streams;
+use archipelago::{Archipelago, ArchipelagoServiceProvider};
+use archipelago_stream_publisher_outbox::{OutboxPublisher, OutboxPublisherServiceProvider};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -106,7 +106,7 @@ impl StreamTransport for Recording {
 }
 
 // each application of a test records into its own server, which it keeps in its container
-laravel_archipelago::stream_transport! {
+archipelago::stream_transport! {
     name: "recording",
     enabled: |_config: &Config| true,
     make: |app: Container| async move { Ok(Recording(Arc::clone(&app.resolve::<ServerHandle>().await?.0))) },

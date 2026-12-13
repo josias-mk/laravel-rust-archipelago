@@ -3,8 +3,8 @@ mod common;
 use std::collections::BTreeMap;
 
 use laravel::testing::prelude::*;
-use laravel_archipelago::WithInterceptors;
-use laravel_archipelago::rpc::{self, Call, RetryGuard, answers};
+use archipelago::WithInterceptors;
+use archipelago::rpc::{self, Call, RetryGuard, answers};
 use serde_json::{Value, json};
 
 use crate::common::{Grants, GrantsV2, service};

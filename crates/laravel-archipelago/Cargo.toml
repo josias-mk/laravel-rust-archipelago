@@ -10,6 +10,9 @@ readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
 
+[lib]
+name = "archipelago"
+
 [features]
 # the copies of another service's rows; needs a database driver of Laravel Rust in the application
 database = ["laravel-rust/database"]

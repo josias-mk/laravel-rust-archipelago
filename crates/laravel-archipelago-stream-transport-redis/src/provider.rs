@@ -2,7 +2,7 @@ use laravel::config::redis::{ConnectionConfig, Redis};
 use laravel::config::{Config, Env};
 use laravel::container::Container;
 use laravel::foundation::ServiceProvider;
-use laravel_archipelago::Archipelago;
+use archipelago::Archipelago;
 
 use crate::config::RedisStream;
 use crate::transport::RedisStreamTransport;
@@ -33,7 +33,7 @@ impl ServiceProvider for RedisStreamServiceProvider {
 }
 
 // a service has `redis` once it registered this provider, which sets the RedisStream section
-laravel_archipelago::stream_transport! {
+archipelago::stream_transport! {
     name: "redis",
     enabled: |config: &Config| config.get::<RedisStream>().is_some(),
     make: |app: Container| async move { Ok(RedisStreamTransport::new(app.config().section::<RedisStream>().clone())) },

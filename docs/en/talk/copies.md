@@ -26,7 +26,7 @@ use laravel::auth::{Authenticatable, RememberToken};
 use laravel::hash::PasswordHash;
 use laravel::model::model;
 use laravel::time::Timestamp;
-use laravel_archipelago::shadow::shadowed;
+use archipelago::shadow::shadowed;
 
 #[shadowed(UserShadow)]
 #[model]
@@ -70,7 +70,7 @@ use laravel::auth::Authenticatable;
 use laravel::hash::PasswordHash;
 use laravel::model::model;
 use laravel::time::Timestamp;
-use laravel_archipelago::shadow::shadow;
+use archipelago::shadow::shadow;
 
 #[shadow(service = "iam", source = "users", migrations = "src/iam/database/shadows/users")]
 #[model(table = "iam_users")]
@@ -139,7 +139,7 @@ One line in its [configuration file](/en/reference/configuration#the-configurati
 // services/notifications/src/config/archipelago.rs
 use common::iam::shadows::UserShadow;
 use laravel::config::{Config, Env};
-use laravel_archipelago::Archipelago;
+use archipelago::Archipelago;
 
 pub fn archipelago(config: &mut Config, _env: &Env) {
     // notifications keeps a copy of iam's users.
@@ -245,7 +245,7 @@ pub use mail_sent::MailSent;
 
 ```rust
 // common/src/notifications/events/mail_sent.rs
-use laravel_archipelago::stream::Event;
+use archipelago::stream::Event;
 use serde::{Deserialize, Serialize};
 
 #[derive(Event, Clone, Serialize, Deserialize)]
@@ -264,7 +264,7 @@ use common::iam::shadows::UserShadow;
 use common::notifications::events::MailSent;
 use laravel::model::create;
 use laravel::{db, mail};
-use laravel_archipelago::stream::{Event, stream_handler};
+use archipelago::stream::{Event, stream_handler};
 
 use crate::mail::Welcome;
 use crate::models::Notification;
@@ -348,7 +348,7 @@ user.
 ```rust
 // services/notifications/src/shadows/mailable_users.rs
 use common::iam::shadows::UserShadow;
-use laravel_archipelago::shadow::Keeper;
+use archipelago::shadow::Keeper;
 
 // iam's user copy filtered to users eligible for email.
 pub struct MailableUsers;
@@ -365,7 +365,7 @@ impl Keeper for MailableUsers {
 ```rust
 // services/notifications/src/config/archipelago.rs, using this Keeper instead of UserShadow
 use laravel::config::{Config, Env};
-use laravel_archipelago::Archipelago;
+use archipelago::Archipelago;
 
 use crate::shadows::mailable_users::MailableUsers;
 

@@ -122,7 +122,7 @@ Each process reads under `reader.name()`, and each service keeps its own positio
 `stream:consume` must stop. A background job of the driver, such as extending a lock, stops when
 `reader.liveness().is_alive()` turns false: the process no longer reads.
 
-The driver is declared with `laravel_archipelago::stream_transport!`, in its library, and a service
+The driver is declared with `archipelago::stream_transport!`, in its library, and a service
 chooses it with `EVENT_STREAM_TRANSPORT_DRIVER=name`, or for one stream, with `Stream::driver("name")`.
 [The end of this page](#where-the-package-keeps-the-drivers) shows how the package finds it.
 
@@ -284,7 +284,7 @@ recovers the sent `Call`. The core function `rpc::answer(call)` then chooses the
 which gives the JSON answer back to the caller. In the NATS example, the `nats:listen` command does this
 receiving; selecting NATS at the caller doesn't start this command at `iam`.
 
-To make your transport selectable, call the `laravel_archipelago::rpc_transport!` macro in your
+To make your transport selectable, call the `archipelago::rpc_transport!` macro in your
 library. The macro binds a name, for example `nats`, to the function that builds your transport and to
 the check that its library was enabled in the application. The `RPC_DRIVER=nats` setting then asks the
 core to use this implementation for calls. The section on
@@ -363,7 +363,7 @@ impl ServiceProvider for NatsStreamServiceProvider {
 
 // EVENT_STREAM_TRANSPORT_DRIVER=nats selects this driver when its provider is registered.
 // The provider registers the NatsStream configuration section.
-laravel_archipelago::stream_transport! {
+archipelago::stream_transport! {
     name: "nats",
     enabled: |config: &Config| config.get::<NatsStream>().is_some(),
     make: |app: Container| async move {
@@ -428,7 +428,7 @@ use async_nats::jetstream::consumer::{AckPolicy, pull};
 use async_nats::jetstream::message::PublishMessage;
 use async_nats::jetstream::{self, AckKind, Message, stream};
 use futures::StreamExt;
-use laravel_archipelago::stream::{Envelope, Hold, Published, Pulled, Reader, StreamTransport};
+use archipelago::stream::{Envelope, Hold, Published, Pulled, Reader, StreamTransport};
 
 pub struct NatsStreamTransport {
     jetstream: jetstream::Context,
@@ -619,7 +619,7 @@ impl ServiceProvider for RpcNatsServiceProvider {
 
 // RPC_DRIVER=nats selects this driver when its provider registers
 // the RpcNats configuration section.
-laravel_archipelago::rpc_transport! {
+archipelago::rpc_transport! {
     name: "nats",
     enabled: |config: &Config| config.get::<RpcNats>().is_some(),
     make: |app: Container| async move { NatsTransport::connect(&app.config().section::<RpcNats>().url).await },
@@ -640,7 +640,7 @@ pub struct RpcNats {
 ```rust
 // laravel-archipelago-rpc-nats/src/transport.rs
 use futures::StreamExt;
-use laravel_archipelago::rpc::{self, Call, RpcTransport};
+use archipelago::rpc::{self, Call, RpcTransport};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -717,7 +717,7 @@ pub async fn listen(url: &str, service: &str) -> laravel::Result<()> {
 // laravel-archipelago-rpc-nats/src/listen_command.rs
 use laravel::config::Section;
 use laravel::console::{Console, command};
-use laravel_archipelago::Archipelago;
+use archipelago::Archipelago;
 
 use crate::{RpcNats, listen};
 
@@ -743,9 +743,9 @@ pub async fn nats_listen(
 use common::foundation::FoundationServiceProvider;
 use laravel::Application;
 use laravel::foundation::ApplicationBuilder;
-use laravel_archipelago::ArchipelagoServiceProvider;
-use laravel_archipelago_rpc_nats::RpcNatsServiceProvider;
-use laravel_archipelago_stream_transport_nats::NatsStreamServiceProvider;
+use archipelago::ArchipelagoServiceProvider;
+use archipelago_rpc_nats::RpcNatsServiceProvider;
+use archipelago_stream_transport_nats::NatsStreamServiceProvider;
 
 pub fn configure() -> ApplicationBuilder {
     Application::configure().with_providers(|providers| {
@@ -806,7 +806,7 @@ starting: "EVENT_STREAM_TRANSPORT_DRIVER is `kafka`, which isn't a registered st
 ### Publishers
 
 A publisher decides how an emitted event leaves the service. It is declared the same way, with
-`laravel_archipelago::stream_publisher!`, and `EVENT_STREAM_PUBLISHER_DRIVER=name` chooses it:
+`archipelago::stream_publisher!`, and `EVENT_STREAM_PUBLISHER_DRIVER=name` chooses it:
 
 ```rust
 pub trait Publisher: Send + Sync + 'static {
@@ -824,7 +824,7 @@ pub trait Publisher: Send + Sync + 'static {
 | `direct` | the core | sends after the commit, without an outbox |
 | another | a library | for example an outbox read from the database log, like Debezium |
 
-To send, a publisher calls `laravel_archipelago::stream::send(&envelopes)`, which goes through the
+To send, a publisher calls `archipelago::stream::send(&envelopes)`, which goes through the
 chosen transport and returns a `Published`. A publisher that sends later brings its own command, as
 `outbox` brings `stream:publish`, and its tables through its own migrations. Its settings (pause, waits
 between two tries) carry its name: `EVENT_STREAM_PUBLISHER_{NAME}_…`, like
@@ -833,7 +833,7 @@ between two tries) carry its name: `EVENT_STREAM_PUBLISHER_{NAME}_…`, like
 ### Consumers
 
 A consumer decides how the service receives its events. It is declared with
-`laravel_archipelago::stream_consumer!`, and `EVENT_STREAM_CONSUMER_DRIVER=name` chooses it. The core
+`archipelago::stream_consumer!`, and `EVENT_STREAM_CONSUMER_DRIVER=name` chooses it. The core
 keeps `stream:consume` and the names of the failure commands, and passes them to the chosen consumer:
 
 ```rust
@@ -854,7 +854,7 @@ pub trait Consumer: Send + Sync + 'static {
 | `direct` | the core, default | handles each event as soon as it pulls it, then confirms it; its failures and its `handle_once` successes are kept by the transport |
 | `inbox` | `laravel-archipelago-stream-consumer-inbox` | writes the event in its table on arrival, confirms it, handles it; the row turns to done in the handler's transaction |
 
-A consumer runs the service's handlers through the `laravel_archipelago::stream::handling` module,
+A consumer runs the service's handlers through the `archipelago::stream::handling` module,
 which `direct` and `inbox` both use:
 
 | Function | What it returns |

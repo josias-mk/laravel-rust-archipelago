@@ -180,7 +180,7 @@ user's identifier, or nothing (404) when the token is unknown or expired:
 ```rust
 // common/src/iam/rpc/find_user_by_token.rs
 use laravel::validation::Validate;
-use laravel_archipelago::rpc::Message;
+use archipelago::rpc::Message;
 use serde::{Deserialize, Serialize};
 
 // The token's user; no answer for an unknown or expired token.
@@ -195,7 +195,7 @@ pub struct FindUserByToken {
 ```rust
 // services/iam/src/rpc/find_user_by_token.rs
 use common::iam::rpc::FindUserByToken;
-use laravel_archipelago::rpc::answers;
+use archipelago::rpc::answers;
 
 use crate::actions::issue_token::token_hash;
 use crate::models::AccessToken;

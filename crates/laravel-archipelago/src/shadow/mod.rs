@@ -11,7 +11,7 @@ use serde_json::{Map, Value};
 use crate::Archipelago;
 use crate::stream::emit;
 
-pub use laravel_archipelago_macros::{shadow, shadowed};
+pub use archipelago_macros::{shadow, shadowed};
 
 // the copy of another service's rows: written by `#[shadow]` on the copy, such as UserShadow
 pub trait Shadow: Model + Serialize + for<'de> Deserialize<'de> + Send + Sync + 'static {

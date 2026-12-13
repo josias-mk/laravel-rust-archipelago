@@ -142,7 +142,7 @@ savent pas dire :
 ```rust
 // services/analytics/src/config/archipelago.rs, iam's address
 use laravel::config::{Config, Env};
-use laravel_archipelago_rpc_http::RpcHttp;
+use archipelago_rpc_http::RpcHttp;
 
 pub fn archipelago(config: &mut Config, env: &Env) {
     // The HTTP driver configures the addresses analytics calls.
@@ -163,7 +163,7 @@ pub mod archipelago;
 // services/analytics/src/app.rs, configuration
 use laravel::Application;
 use laravel::foundation::ApplicationBuilder;
-use laravel_archipelago::ArchipelagoServiceProvider;
+use archipelago::ArchipelagoServiceProvider;
 
 use crate::config::archipelago::archipelago;
 
@@ -190,9 +190,9 @@ cette variante montre la déclaration d'un flux supplémentaire :
 // services/analytics/src/config/archipelago.rs, with declared streams
 use laravel::config::{Config, Env};
 use laravel::time::ToSpan;
-use laravel_archipelago::Archipelago;
-use laravel_archipelago::stream::{OnHandleFailure, Stream};
-use laravel_archipelago_rpc_http::RpcHttp;
+use archipelago::Archipelago;
+use archipelago::stream::{OnHandleFailure, Stream};
+use archipelago_rpc_http::RpcHttp;
 
 pub fn archipelago(config: &mut Config, env: &Env) {
     config

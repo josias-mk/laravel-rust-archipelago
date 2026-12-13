@@ -57,17 +57,17 @@ pub(crate) fn expand(args: Args, function: ItemFn) -> syn::Result<TokenStream> {
     Ok(quote! {
         #function
 
-        ::laravel_archipelago::__private::inventory::submit! {
-            ::laravel_archipelago::rpc::__Answer {
-                service: <#message as ::laravel_archipelago::rpc::Message>::SERVICE,
-                message: <#message as ::laravel_archipelago::rpc::Message>::NAME,
-                version: <#message as ::laravel_archipelago::rpc::Message>::VERSION,
+        ::archipelago::__private::inventory::submit! {
+            ::archipelago::rpc::__Answer {
+                service: <#message as ::archipelago::rpc::Message>::SERVICE,
+                message: <#message as ::archipelago::rpc::Message>::NAME,
+                version: <#message as ::archipelago::rpc::Message>::VERSION,
                 function: || ::std::any::type_name_of_val(&#name),
                 handle: |payload| ::std::boxed::Box::pin(
-                    ::laravel_archipelago::rpc::__answer::<#message, _, _>(payload, #name)
+                    ::archipelago::rpc::__answer::<#message, _, _>(payload, #name)
                 ),
                 interceptors: || ::std::vec![
-                    #(::laravel_archipelago::rpc::__interceptor(#interceptors)),*
+                    #(::archipelago::rpc::__interceptor(#interceptors)),*
                 ],
             }
         }

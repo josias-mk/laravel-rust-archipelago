@@ -92,13 +92,13 @@ pub(crate) fn expand(args: Args, function: ItemFn) -> syn::Result<TokenStream> {
         None => quote!(::core::option::Option::None),
     };
     let backoff = match &args.backoff {
-        Some(waits) => quote!(::core::option::Option::Some(::laravel_archipelago::stream::__backoff([
-            #(::laravel_archipelago::__private::ExactDuration::from(#waits)),*
+        Some(waits) => quote!(::core::option::Option::Some(::archipelago::stream::__backoff([
+            #(::archipelago::__private::ExactDuration::from(#waits)),*
         ]))),
         None => quote!(::core::option::Option::None),
     };
     let on_failure = match &args.on_failure {
-        Some(rule) => quote!(::core::option::Option::Some(::laravel_archipelago::stream::OnHandleFailure::#rule)),
+        Some(rule) => quote!(::core::option::Option::Some(::archipelago::stream::OnHandleFailure::#rule)),
         None => quote!(::core::option::Option::None),
     };
     let handle_once = args.handle_once;
@@ -107,17 +107,17 @@ pub(crate) fn expand(args: Args, function: ItemFn) -> syn::Result<TokenStream> {
     Ok(quote! {
         #function
 
-        ::laravel_archipelago::__private::inventory::submit! {
-            ::laravel_archipelago::stream::__Handler {
+        ::archipelago::__private::inventory::submit! {
+            ::archipelago::stream::__Handler {
                 crate_name: ::core::env!("CARGO_CRATE_NAME"),
-                event: <#event as ::laravel_archipelago::stream::Event>::NAME,
-                version: <#event as ::laravel_archipelago::stream::Event>::VERSION,
+                event: <#event as ::archipelago::stream::Event>::NAME,
+                version: <#event as ::archipelago::stream::Event>::VERSION,
                 function: || ::std::any::type_name_of_val(&#name),
                 options: || {
                     #[allow(unused_imports)]
-                    use ::laravel_archipelago::__private::ToSpan as _;
+                    use ::archipelago::__private::ToSpan as _;
 
-                    ::laravel_archipelago::stream::HandlerOptions {
+                    ::archipelago::stream::HandlerOptions {
                         tries: #tries,
                         backoff: #backoff,
                         on_failure: #on_failure,
@@ -125,12 +125,12 @@ pub(crate) fn expand(args: Args, function: ItemFn) -> syn::Result<TokenStream> {
                     }
                 },
                 interceptors: || ::std::vec![
-                    #(::laravel_archipelago::stream::__interceptor(#interceptors)),*
+                    #(::archipelago::stream::__interceptor(#interceptors)),*
                 ],
                 handle: |payload, from| ::std::boxed::Box::pin(async move {
-                    let event = ::laravel_archipelago::stream::__event::<#event>(payload, from)?;
+                    let event = ::archipelago::stream::__event::<#event>(payload, from)?;
 
-                    ::laravel_archipelago::stream::__call(
+                    ::archipelago::stream::__call(
                         move |#(#services: #types),*| #name(::std::clone::Clone::clone(&event), #(#services),*)
                     )
                     .await

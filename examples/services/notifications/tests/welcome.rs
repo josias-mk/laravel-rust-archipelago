@@ -5,7 +5,7 @@ use common::iam::shadows::UserShadow;
 use common::notifications::events::MailSent;
 use laravel::mail;
 use laravel::testing::prelude::*;
-use laravel_archipelago::testing::{shadows, streams};
+use archipelago::testing::{shadows, streams};
 use serde_json::json;
 
 #[laravel::test]

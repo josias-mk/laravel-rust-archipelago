@@ -1,8 +1,8 @@
 use laravel::config::{Config, Env};
 use laravel::testing::prelude::*;
-use laravel_archipelago::stream::{Envelope, Event, stream_handler};
-use laravel_archipelago::testing::streams;
-use laravel_archipelago::{Archipelago, ArchipelagoServiceProvider};
+use archipelago::stream::{Envelope, Event, stream_handler};
+use archipelago::testing::streams;
+use archipelago::{Archipelago, ArchipelagoServiceProvider};
 use opentelemetry_sdk::trace::{InMemorySpanExporter, SdkTracerProvider};
 use serde::{Deserialize, Serialize};
 use tracing::Instrument;

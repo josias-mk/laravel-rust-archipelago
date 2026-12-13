@@ -1,5 +1,5 @@
 use laravel::validation::Validate;
-use laravel_archipelago::rpc::Message;
+use archipelago::rpc::Message;
 use serde::{Deserialize, Serialize};
 
 // Version 1 returned permissions for every service.

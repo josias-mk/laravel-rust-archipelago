@@ -85,7 +85,7 @@ pub(crate) fn expand(args: Args, mut copy: ItemStruct) -> syn::Result<TokenStrea
     Ok(quote! {
         #copy
 
-        impl ::laravel_archipelago::shadow::Shadow for #name {
+        impl ::archipelago::shadow::Shadow for #name {
             const SERVICE: &'static str = #service;
             const SOURCE: &'static str = #source;
             const STREAM: &'static str = #stream;
@@ -103,11 +103,11 @@ pub(crate) fn expand(args: Args, mut copy: ItemStruct) -> syn::Result<TokenStrea
                 ::laravel::db::migrations!(#migrations)
             }
 
-            fn __find(key: i64) -> ::laravel_archipelago::__private::BoxFuture<'static, ::laravel::Result<::core::option::Option<Self>>> {
+            fn __find(key: i64) -> ::archipelago::__private::BoxFuture<'static, ::laravel::Result<::core::option::Option<Self>>> {
                 ::std::boxed::Box::pin(async move { <#name>::find(key).await.map_err(::core::convert::Into::into) })
             }
 
-            fn __insert(self) -> ::laravel_archipelago::__private::BoxFuture<'static, ::laravel::Result<()>> {
+            fn __insert(self) -> ::archipelago::__private::BoxFuture<'static, ::laravel::Result<()>> {
                 ::std::boxed::Box::pin(async move {
                     ::laravel::model::create!(#name { #(#all: self.#all),* }).await?;
 
@@ -115,7 +115,7 @@ pub(crate) fn expand(args: Args, mut copy: ItemStruct) -> syn::Result<TokenStrea
                 })
             }
 
-            fn __replace(previous: Self, row: Self) -> ::laravel_archipelago::__private::BoxFuture<'static, ::laravel::Result<()>> {
+            fn __replace(previous: Self, row: Self) -> ::archipelago::__private::BoxFuture<'static, ::laravel::Result<()>> {
                 ::std::boxed::Box::pin(async move {
                     let mut previous = previous;
                     ::laravel::model::update!(previous { #(#others: row.#others),* }).await?;
@@ -124,7 +124,7 @@ pub(crate) fn expand(args: Args, mut copy: ItemStruct) -> syn::Result<TokenStrea
                 })
             }
 
-            fn __delete(self) -> ::laravel_archipelago::__private::BoxFuture<'static, ::laravel::Result<()>> {
+            fn __delete(self) -> ::archipelago::__private::BoxFuture<'static, ::laravel::Result<()>> {
                 ::std::boxed::Box::pin(async move {
                     self.delete().await?;
 
@@ -136,15 +136,15 @@ pub(crate) fn expand(args: Args, mut copy: ItemStruct) -> syn::Result<TokenStrea
         // the service never writes its copy: only the package does
         impl ::laravel::model::Hooks for #name {
             async fn creating(_draft: &mut ::laravel::model::Draft<Self>) -> ::laravel::Result<()> {
-                ::laravel_archipelago::shadow::__refuse_write(::core::stringify!(#name))
+                ::archipelago::shadow::__refuse_write(::core::stringify!(#name))
             }
 
             async fn updating(&mut self, _changes: &::laravel::model::Changes<Self>) -> ::laravel::Result<()> {
-                ::laravel_archipelago::shadow::__refuse_write(::core::stringify!(#name))
+                ::archipelago::shadow::__refuse_write(::core::stringify!(#name))
             }
 
             async fn deleting(&self) -> ::laravel::Result<()> {
-                ::laravel_archipelago::shadow::__refuse_write(::core::stringify!(#name))
+                ::archipelago::shadow::__refuse_write(::core::stringify!(#name))
             }
         }
     })

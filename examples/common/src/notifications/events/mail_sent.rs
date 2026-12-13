@@ -1,4 +1,4 @@
-use laravel_archipelago::stream::Event;
+use archipelago::stream::Event;
 use serde::{Deserialize, Serialize};
 
 #[derive(Event, Clone, Serialize, Deserialize)]

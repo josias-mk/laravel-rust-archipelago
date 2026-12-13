@@ -1,6 +1,6 @@
 use common::iam::rpc::Grants;
 use laravel::db::{self, col};
-use laravel_archipelago::rpc::answers;
+use archipelago::rpc::answers;
 
 #[answers]
 pub async fn grants(message: Grants) -> laravel::Result<Option<Vec<String>>> {

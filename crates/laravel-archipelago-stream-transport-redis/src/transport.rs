@@ -12,8 +12,8 @@ use laravel::redis::client::streams::{
 use laravel::redis::{self, Connection};
 use laravel::stream::{BoxStream, StreamExt, try_stream};
 use laravel::time::Timestamp;
-use laravel_archipelago::__private::redis_milliseconds as millis;
-use laravel_archipelago::stream::{
+use archipelago::__private::redis_milliseconds as millis;
+use archipelago::stream::{
     Envelope, Failure, Hold, Liveness, Position, Published, Pulled, Range, Reader, StreamStatus, StreamTransport,
 };
 use tokio::task::JoinHandle;

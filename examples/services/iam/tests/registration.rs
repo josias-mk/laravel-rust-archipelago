@@ -1,6 +1,6 @@
 use common::iam::events::UserRegistered;
 use laravel::testing::prelude::*;
-use laravel_archipelago::testing::streams;
+use archipelago::testing::streams;
 use serde_json::json;
 
 #[laravel::test]

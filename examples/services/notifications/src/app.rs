@@ -1,8 +1,8 @@
 use laravel::Application;
 use laravel::foundation::ApplicationBuilder;
-use laravel_archipelago::ArchipelagoServiceProvider;
-use laravel_archipelago_stream_publisher_outbox::OutboxPublisherServiceProvider;
-use laravel_archipelago_stream_transport_redis::RedisStreamServiceProvider;
+use archipelago::ArchipelagoServiceProvider;
+use archipelago_stream_publisher_outbox::OutboxPublisherServiceProvider;
+use archipelago_stream_transport_redis::RedisStreamServiceProvider;
 
 use crate::config::archipelago::archipelago;
 

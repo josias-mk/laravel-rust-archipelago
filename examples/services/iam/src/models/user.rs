@@ -3,7 +3,7 @@ use laravel::auth::{Authenticatable, RememberToken};
 use laravel::hash::PasswordHash;
 use laravel::model::model;
 use laravel::time::Timestamp;
-use laravel_archipelago::shadow::shadowed;
+use archipelago::shadow::shadowed;
 
 #[shadowed(UserShadow)]
 #[model]

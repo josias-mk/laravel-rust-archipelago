@@ -22,7 +22,7 @@ pub use user_registered::UserRegistered;
 
 ```rust
 // common/src/iam/events/user_registered.rs
-use laravel_archipelago::stream::Event;
+use archipelago::stream::Event;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -67,7 +67,7 @@ use common::iam::events::UserRegistered;
 use laravel::context;
 use laravel::db;
 use laravel::model::create;
-use laravel_archipelago::stream::Event;
+use archipelago::stream::Event;
 
 use crate::http::handlers::auth::RegisterRequest;
 use crate::models::User;
@@ -515,7 +515,7 @@ iam: UserRegistered                               notifications
 // services/notifications/src/interceptors.rs
 use std::time::Instant;
 
-use laravel_archipelago::stream::{Envelope, HandleNext, StreamInterceptor};
+use archipelago::stream::{Envelope, HandleNext, StreamInterceptor};
 
 pub struct Timing;
 
@@ -542,7 +542,7 @@ For the whole service, with the call interceptors:
 // services/notifications/src/app.rs, with the interceptor
 use laravel::Application;
 use laravel::foundation::ApplicationBuilder;
-use laravel_archipelago::{ArchipelagoServiceProvider, WithInterceptors};
+use archipelago::{ArchipelagoServiceProvider, WithInterceptors};
 
 use crate::interceptors::Timing;
 
@@ -590,7 +590,7 @@ Here version 2 renames `id` to `user_id`:
 
 ```rust
 // common/src/iam/events/user_registered.rs
-use laravel_archipelago::stream::Event;
+use archipelago::stream::Event;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -672,8 +672,8 @@ receives.
 // services/iam/src/app.rs and services/notifications/src/app.rs, interceptors
 use laravel::Application;
 use laravel::foundation::ApplicationBuilder;
-use laravel_archipelago::stream::PropagateContext;
-use laravel_archipelago::{ArchipelagoServiceProvider, WithInterceptors};
+use archipelago::stream::PropagateContext;
+use archipelago::{ArchipelagoServiceProvider, WithInterceptors};
 
 pub fn configure() -> ApplicationBuilder {
     Application::configure()

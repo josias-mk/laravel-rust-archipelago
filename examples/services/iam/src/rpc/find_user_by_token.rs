@@ -1,5 +1,5 @@
 use common::iam::rpc::FindUserByToken;
-use laravel_archipelago::rpc::answers;
+use archipelago::rpc::answers;
 
 use crate::actions::issue_token::token_hash;
 use crate::models::AccessToken;

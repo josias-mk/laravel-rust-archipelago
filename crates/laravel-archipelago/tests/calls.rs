@@ -2,9 +2,9 @@ mod common;
 
 use laravel::testing::prelude::*;
 use laravel::time::ToSpan;
-use laravel_archipelago::WithInterceptors;
-use laravel_archipelago::rpc::{self, Call, Message, RpcInterceptor, Unavailable};
-use laravel_archipelago::testing;
+use archipelago::WithInterceptors;
+use archipelago::rpc::{self, Call, Message, RpcInterceptor, Unavailable};
+use archipelago::testing;
 
 use crate::common::{Grants, GrantsV2, grants, service};
 

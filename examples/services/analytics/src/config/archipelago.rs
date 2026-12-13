@@ -1,7 +1,7 @@
 use common::iam::shadows::UserShadow;
 use laravel::config::{Config, Env};
-use laravel_archipelago::Archipelago;
-use laravel_archipelago_rpc_http::RpcHttp;
+use archipelago::Archipelago;
+use archipelago_rpc_http::RpcHttp;
 
 pub fn archipelago(config: &mut Config, env: &Env) {
     // The HTTP driver configures the addresses analytics calls.

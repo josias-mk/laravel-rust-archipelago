@@ -34,10 +34,10 @@ shared code:
 use common::foundation::FoundationServiceProvider;
 use laravel::Application;
 use laravel::foundation::ApplicationBuilder;
-use laravel_archipelago::ArchipelagoServiceProvider;
-use laravel_archipelago_rpc_http::RpcHttpServiceProvider;
-use laravel_archipelago_stream_publisher_outbox::OutboxPublisherServiceProvider;
-use laravel_archipelago_stream_transport_redis::RedisStreamServiceProvider;
+use archipelago::ArchipelagoServiceProvider;
+use archipelago_rpc_http::RpcHttpServiceProvider;
+use archipelago_stream_publisher_outbox::OutboxPublisherServiceProvider;
+use archipelago_stream_transport_redis::RedisStreamServiceProvider;
 
 use crate::config::archipelago::archipelago;
 
@@ -77,8 +77,8 @@ while it configures the application:
 // services/analytics/src/config/archipelago.rs
 use common::iam::shadows::UserShadow;
 use laravel::config::{Config, Env};
-use laravel_archipelago::Archipelago;
-use laravel_archipelago_rpc_http::RpcHttp;
+use archipelago::Archipelago;
+use archipelago_rpc_http::RpcHttp;
 
 pub fn archipelago(config: &mut Config, env: &Env) {
     // The HTTP driver configures the addresses analytics calls.

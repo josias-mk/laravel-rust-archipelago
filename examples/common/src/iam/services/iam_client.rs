@@ -1,5 +1,5 @@
 use laravel::time::ToSpan;
-use laravel_archipelago::rpc;
+use archipelago::rpc;
 
 use crate::iam::rpc::Grants;
 

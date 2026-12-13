@@ -6,9 +6,9 @@ use laravel::console::Shutdown;
 use laravel::db::{self, col, values};
 use laravel::redis;
 use laravel::time::Timestamp;
-use laravel_archipelago::__private::redis_milliseconds;
-use laravel_archipelago::stream::{Envelope, Published, Publisher, send};
-use laravel_archipelago::wait::{Backoff, pause};
+use archipelago::__private::redis_milliseconds;
+use archipelago::stream::{Envelope, Published, Publisher, send};
+use archipelago::wait::{Backoff, pause};
 use uuid::Uuid;
 
 use crate::config::{OutboxPublisher, Relays};

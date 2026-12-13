@@ -44,7 +44,7 @@ pub(crate) fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
     }
 
     Ok(quote! {
-        impl ::laravel_archipelago::rpc::Message for #ident {
+        impl ::archipelago::rpc::Message for #ident {
             type Answer = #answer;
 
             const SERVICE: &'static str = #service;

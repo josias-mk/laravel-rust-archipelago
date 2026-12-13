@@ -10,6 +10,9 @@ readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
 
+[lib]
+name = "archipelago_stream_publisher_outbox"
+
 [dependencies]
 laravel-archipelago = { workspace = true, features = ["database"] }
 laravel-rust = { workspace = true, features = ["database", "redis"] }

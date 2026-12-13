@@ -9,9 +9,9 @@ use laravel::model::{Updated, create, model, update};
 use laravel::prelude::*;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
-use laravel_archipelago::shadow::{Keeper, shadow, shadowed};
-use laravel_archipelago::stream::{Envelope, send};
-use laravel_archipelago::{Archipelago, ArchipelagoServiceProvider};
+use archipelago::shadow::{Keeper, shadow, shadowed};
+use archipelago::stream::{Envelope, send};
+use archipelago::{Archipelago, ArchipelagoServiceProvider};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -335,7 +335,7 @@ async fn shadows_want_asks_the_owner_to_send_its_rows_again(app: Application) ->
 
 // what #[shadowed] announced for this row, as an envelope sent again later
 fn announcement(user: &User, deleted: bool) -> laravel::Result<Envelope> {
-    let announced = laravel_archipelago::shadow::__announced::<UserShadow, User>(user, deleted)?;
+    let announced = archipelago::shadow::__announced::<UserShadow, User>(user, deleted)?;
 
     Ok(Envelope {
         id: Uuid::now_v7().to_string(),
@@ -361,8 +361,8 @@ async fn a_test_announcement_goes_through_the_keeper(app: Application) -> larave
         "id": 2, "name": "Ada", "email": "ada@example.com", "locale": "fr", "email_verified_at": now, "updated_at": now,
     }))?;
 
-    laravel_archipelago::testing::shadows::announce(unverified).await?;
-    laravel_archipelago::testing::shadows::announce(verified).await?;
+    archipelago::testing::shadows::announce(unverified).await?;
+    archipelago::testing::shadows::announce(verified).await?;
 
     let kept = copy().await?;
     assert_eq!(kept.iter().map(|user| user.id).collect::<Vec<_>>(), [2], "only the mailable user is kept");

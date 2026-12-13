@@ -1,6 +1,6 @@
 use app::{FindUserByToken, user_of_token};
 use laravel::testing::prelude::*;
-use laravel_archipelago::testing::rpc;
+use archipelago::testing::rpc;
 
 #[laravel::test]
 async fn the_gateway_asks_iam_without_a_database(_app: Application) -> laravel::Result<()> {

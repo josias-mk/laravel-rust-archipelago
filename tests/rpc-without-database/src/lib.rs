@@ -1,9 +1,9 @@
 use laravel::Application;
 use laravel::foundation::ApplicationBuilder;
 use laravel::validation::Validate;
-use laravel_archipelago::ArchipelagoServiceProvider;
-use laravel_archipelago::rpc::{self, Message};
-use laravel_archipelago_rpc_http::RpcHttpServiceProvider;
+use archipelago::ArchipelagoServiceProvider;
+use archipelago::rpc::{self, Message};
+use archipelago_rpc_http::RpcHttpServiceProvider;
 use serde::{Deserialize, Serialize};
 
 #[derive(Message, Serialize, Deserialize, Validate)]

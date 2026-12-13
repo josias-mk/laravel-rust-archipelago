@@ -10,6 +10,9 @@ readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
 
+[lib]
+name = "archipelago_stream_consumer_inbox"
+
 [dependencies]
 futures-util.workspace = true
 laravel-archipelago = { workspace = true, features = ["database"] }

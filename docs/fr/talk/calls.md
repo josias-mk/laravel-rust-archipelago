@@ -33,7 +33,7 @@ pub use grants::Grants;
 ```rust
 // common/src/iam/rpc/grants.rs
 use laravel::validation::Validate;
-use laravel_archipelago::rpc::Message;
+use archipelago::rpc::Message;
 use serde::{Deserialize, Serialize};
 
 // Permissions granted by the user's roles.
@@ -62,7 +62,7 @@ pub use iam_client::IamClient;
 ```rust
 // common/src/iam/services/iam_client.rs
 use laravel::time::ToSpan;
-use laravel_archipelago::rpc;
+use archipelago::rpc;
 
 use crate::iam::rpc::Grants;
 
@@ -147,7 +147,7 @@ mod grants;
 // services/iam/src/rpc/grants.rs
 use common::iam::rpc::Grants;
 use laravel::db::{self, col};
-use laravel_archipelago::rpc::answers;
+use archipelago::rpc::answers;
 
 #[answers]
 pub async fn grants(message: Grants) -> laravel::Result<Option<Vec<String>>> {
@@ -449,7 +449,7 @@ l'ancienne. Ici, la version 2 ne demande que les permissions d'un service :
 ```rust
 // common/src/iam/rpc/grants_v2.rs
 use laravel::validation::Validate;
-use laravel_archipelago::rpc::Message;
+use archipelago::rpc::Message;
 use serde::{Deserialize, Serialize};
 
 // Version 1 returned permissions for every service.
@@ -553,8 +553,8 @@ Pour toutes les réponses d'`iam` :
 // services/iam/src/app.rs, interceptors
 use laravel::Application;
 use laravel::foundation::ApplicationBuilder;
-use laravel_archipelago::rpc::RetryGuard;
-use laravel_archipelago::{ArchipelagoServiceProvider, WithInterceptors};
+use archipelago::rpc::RetryGuard;
+use archipelago::{ArchipelagoServiceProvider, WithInterceptors};
 
 pub fn configure() -> ApplicationBuilder {
     Application::configure()
@@ -575,7 +575,7 @@ Pour cette seule réponse, une liste vide n'ajoute aucun intercepteur ; les inte
 // services/iam/src/rpc/grants.rs, without a response-specific interceptor
 use common::iam::rpc::Grants;
 use laravel::db::{self, col};
-use laravel_archipelago::rpc::answers;
+use archipelago::rpc::answers;
 
 #[answers(interceptors = [])]
 pub async fn grants(message: Grants) -> laravel::Result<Option<Vec<String>>> {
@@ -626,8 +626,8 @@ s'exécute qu'à l'arrivée et ne transmettrait rien au départ.
 // services/iam/src/app.rs and services/analytics/src/app.rs, interceptors
 use laravel::Application;
 use laravel::foundation::ApplicationBuilder;
-use laravel_archipelago::rpc::PropagateContext;
-use laravel_archipelago::{ArchipelagoServiceProvider, WithInterceptors};
+use archipelago::rpc::PropagateContext;
+use archipelago::{ArchipelagoServiceProvider, WithInterceptors};
 
 pub fn configure() -> ApplicationBuilder {
     Application::configure()

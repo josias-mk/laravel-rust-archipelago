@@ -8,12 +8,12 @@ use laravel::container::Inject;
 use laravel::db;
 use laravel::foundation::ApplicationBuilder;
 use laravel::testing::prelude::*;
-use laravel_archipelago::stream::{
+use archipelago::stream::{
     EmitNext, Envelope, Event, HandleNext, Hold, OnHandleFailure, PropagateContext, PublishNext, Published, Pulled,
     Reader, ReceiveNext, Stream, StreamInterceptor, StreamTransport, stream_handler,
 };
-use laravel_archipelago::testing::streams;
-use laravel_archipelago::{Archipelago, ArchipelagoServiceProvider, WithInterceptors};
+use archipelago::testing::streams;
+use archipelago::{Archipelago, ArchipelagoServiceProvider, WithInterceptors};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -459,7 +459,7 @@ fn iam_discarding() -> Application {
 
 #[laravel::test(app = iam_discarding)]
 async fn discard_is_chosen_by_its_name_and_throws_the_events_away(app: Application) -> laravel::Result<()> {
-    let archipelago = app.config().section::<laravel_archipelago::Archipelago>().clone();
+    let archipelago = app.config().section::<archipelago::Archipelago>().clone();
     assert_eq!(archipelago.transport_driver, "discard");
 
     UserRegistered { user_id: 42 }.emit().await?;
@@ -500,7 +500,7 @@ impl StreamTransport for Plain {
     }
 }
 
-laravel_archipelago::stream_transport! {
+archipelago::stream_transport! {
     name: "plain",
     enabled: |_config: &Config| true,
     make: |_app: laravel::container::Container| async { Ok(Plain) },

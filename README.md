@@ -11,7 +11,7 @@ without changing the code that sends calls or handles events.
 
 ```rust
 use laravel::validation::Validate;
-use laravel_archipelago::rpc::Message;
+use archipelago::rpc::Message;
 use serde::{Deserialize, Serialize};
 
 #[derive(Message, Serialize, Deserialize, Validate)]
@@ -37,7 +37,7 @@ returns the permissions, and the package serves the route.
 ```rust
 use common::iam::rpc::Grants;
 use laravel::db::{self, col};
-use laravel_archipelago::rpc::answers;
+use archipelago::rpc::answers;
 
 #[answers(interceptors = [])]
 pub async fn grants(message: Grants) -> laravel::Result<Option<Vec<String>>> {
@@ -66,7 +66,7 @@ or `CACHE_STORE=database` so every instance checks the same cache.
 `UserRegistered` is shared by `iam` and the services that listen for registrations:
 
 ```rust
-use laravel_archipelago::stream::Event;
+use archipelago::stream::Event;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -113,7 +113,7 @@ The shared `UserShadow` defines the user fields that `iam` makes available to ot
 ```rust
 use laravel::model::model;
 use laravel::time::Timestamp;
-use laravel_archipelago::shadow::shadow;
+use archipelago::shadow::shadow;
 
 #[shadow(service = "iam", source = "users", migrations = "src/iam/database/shadows/users")]
 #[model(table = "iam_users")]
@@ -137,7 +137,7 @@ use laravel::auth::{Authenticatable, RememberToken};
 use laravel::hash::PasswordHash;
 use laravel::model::model;
 use laravel::time::Timestamp;
-use laravel_archipelago::shadow::shadowed;
+use archipelago::shadow::shadowed;
 
 #[shadowed(UserShadow)]
 #[model]

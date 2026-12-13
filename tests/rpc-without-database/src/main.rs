@@ -1,5 +1,5 @@
 use app::FindUserByToken;
-use laravel_archipelago::rpc::answers;
+use archipelago::rpc::answers;
 
 #[answers]
 async fn find_user_by_token(message: FindUserByToken) -> laravel::Result<Option<i64>> {

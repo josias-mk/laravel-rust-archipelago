@@ -2,7 +2,7 @@ use laravel::auth::Authenticatable;
 use laravel::hash::PasswordHash;
 use laravel::model::model;
 use laravel::time::Timestamp;
-use laravel_archipelago::shadow::shadow;
+use archipelago::shadow::shadow;
 
 #[shadow(service = "iam", source = "users", migrations = "src/iam/database/shadows/users")]
 #[model(table = "iam_users")]

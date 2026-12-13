@@ -3,7 +3,7 @@ use std::time::Duration;
 use laravel::config::Section;
 use laravel::console::{Console, command};
 use laravel::db::{self, col};
-use laravel_archipelago::Archipelago;
+use archipelago::Archipelago;
 
 use crate::inbox::INBOX;
 

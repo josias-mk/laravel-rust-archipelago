@@ -75,7 +75,7 @@ use common::notifications::events::MailSent;
 use laravel::model::create;
 use laravel::{db, mail};
 use laravel::time::ToSpan;
-use laravel_archipelago::stream::{Event, stream_handler};
+use archipelago::stream::{Event, stream_handler};
 
 use crate::mail::Welcome;
 use crate::models::Notification;

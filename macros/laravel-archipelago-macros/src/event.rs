@@ -54,15 +54,15 @@ pub(crate) fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
         quote! {
             fn upcast(
                 from: u32,
-                value: ::laravel_archipelago::__private::serde_json::Value,
-            ) -> ::laravel_archipelago::__private::serde_json::Value {
+                value: ::archipelago::__private::serde_json::Value,
+            ) -> ::archipelago::__private::serde_json::Value {
                 #upcast(from, value)
             }
         }
     });
 
     Ok(quote! {
-        impl ::laravel_archipelago::stream::Event for #ident {
+        impl ::archipelago::stream::Event for #ident {
             const NAME: &'static str = #name;
             const VERSION: u32 = #version;
             const STREAM: &'static str = #stream;

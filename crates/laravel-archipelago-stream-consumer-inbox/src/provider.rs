@@ -1,7 +1,7 @@
 use laravel::config::{Config, Env};
 use laravel::container::{Container, Registrar};
 use laravel::foundation::ServiceProvider;
-use laravel_archipelago::Archipelago;
+use archipelago::Archipelago;
 
 use crate::NAME;
 use crate::inbox::Inbox;
@@ -29,7 +29,7 @@ impl ServiceProvider for InboxConsumerServiceProvider {
 }
 
 // a service has `inbox` once it registered this provider
-laravel_archipelago::stream_consumer! {
+archipelago::stream_consumer! {
     name: NAME,
     enabled: |config: &Config| config.get::<InboxRegistered>().is_some(),
     make: |_app: Container| async move { Ok(Inbox) },

@@ -2,7 +2,7 @@ use app::models::Dataset;
 use common::iam::shadows::UserShadow;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
-use laravel_archipelago::testing::shadows;
+use archipelago::testing::shadows;
 use serde_json::json;
 
 #[laravel::test]

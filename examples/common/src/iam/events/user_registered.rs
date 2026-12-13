@@ -1,4 +1,4 @@
-use laravel_archipelago::stream::Event;
+use archipelago::stream::Event;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

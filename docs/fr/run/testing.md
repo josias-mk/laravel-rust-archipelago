@@ -17,7 +17,7 @@ use common::iam::shadows::UserShadow;
 use common::notifications::events::MailSent;
 use laravel::mail;
 use laravel::testing::prelude::*;
-use laravel_archipelago::testing::{shadows, streams};
+use archipelago::testing::{shadows, streams};
 use serde_json::json;
 
 #[laravel::test]
@@ -57,7 +57,7 @@ Le test livre deux fois la même annonce d'inscription. La protection `handle_on
 // services/iam/tests/registration.rs
 use common::iam::events::UserRegistered;
 use laravel::testing::prelude::*;
-use laravel_archipelago::testing::streams;
+use archipelago::testing::streams;
 use serde_json::json;
 
 #[laravel::test]
@@ -96,7 +96,7 @@ use common::foundation::config::Gateway;
 use common::iam::rpc::Grants;
 use common::iam::shadows::UserShadow;
 use laravel::testing::prelude::*;
-use laravel_archipelago::testing::{rpc, shadows};
+use archipelago::testing::{rpc, shadows};
 use serde_json::{Value, json};
 
 fn identity(app: &Application, id: i64) -> laravel::Result<String> {
