@@ -60,10 +60,10 @@ calcule les statistiques d'inscriptions depuis sa copie des utilisateurs.
 
 ```toml
 # services/iam/Cargo.toml, under [dependencies]
-laravel-archipelago = { version = "0.3", features = ["database"] }
-laravel-archipelago-rpc-http = "0.3"
-laravel-archipelago-stream-transport-redis = "0.3"
-laravel-archipelago-stream-publisher-outbox = "0.3"
+laravel-archipelago = { version = "0.4", features = ["database"] }
+laravel-archipelago-rpc-http = "0.4"
+laravel-archipelago-stream-transport-redis = "0.4"
+laravel-archipelago-stream-publisher-outbox = "0.4"
 common = { path = "../../common" }
 ```
 

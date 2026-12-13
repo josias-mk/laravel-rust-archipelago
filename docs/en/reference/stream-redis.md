@@ -6,7 +6,7 @@ needs Redis 7 or later. Another system plugs in through its own driver: see
 [writing a driver](/en/extend/driver).
 
 ```toml
-laravel-archipelago-stream-transport-redis = "0.3"
+laravel-archipelago-stream-transport-redis = "0.4"
 ```
 
 ## Settings

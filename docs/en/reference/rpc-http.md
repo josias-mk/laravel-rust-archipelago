@@ -5,7 +5,7 @@ answers. It registers under the name `http`. Another system plugs in through its
 [writing a driver](/en/extend/driver).
 
 ```toml
-laravel-archipelago-rpc-http = "0.3"
+laravel-archipelago-rpc-http = "0.4"
 ```
 
 ## Settings
