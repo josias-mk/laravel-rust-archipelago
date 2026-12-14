@@ -65,6 +65,13 @@ impl ServiceProvider for ArchipelagoServiceProvider {
                 rpc.join(", ")
             )));
         }
+        let twice = crate::rpc::answers::answered_twice();
+        if !twice.is_empty() {
+            return Err(laravel::Error::msg(format!(
+                "a message is answered by two functions: {}",
+                twice.join("; ")
+            )));
+        }
         if !has_transport(config, &archipelago.transport_driver) {
             return Err(laravel::Error::msg(format!(
                 "EVENT_STREAM_TRANSPORT_DRIVER is `{}`, which isn't a registered stream transport",

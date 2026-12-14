@@ -22,6 +22,20 @@ pub struct __Answer {
 
 inventory::collect!(__Answer);
 
+// two functions for one message: only one of them would ever run
+pub(crate) fn answered_twice() -> Vec<String> {
+    let mut seen = HashMap::new();
+    let mut twice = Vec::new();
+    for answer in inventory::iter::<__Answer>() {
+        let function = (answer.function)();
+        if let Some(first) = seen.insert((answer.service, answer.message, answer.version), function) {
+            twice.push(format!("{} version {}: {first} and {function}", answer.message, answer.version));
+        }
+    }
+
+    twice
+}
+
 struct Answering {
     handle: fn(Value) -> BoxFuture<'static, laravel::Result<Option<Value>>>,
     interceptors: Vec<Arc<dyn AnyRpcInterceptor>>,
