@@ -14,8 +14,10 @@ use laravel::validation::Validate;
 use archipelago::rpc::Message;
 use serde::{Deserialize, Serialize};
 
+use crate::foundation::enums::Service;
+
 #[derive(Message, Serialize, Deserialize, Validate)]
-#[rpc(service = "iam", answer = Vec<String>)]
+#[rpc(service = Service::Iam.name(), answer = Vec<String>)]
 pub struct Grants {
     #[validate(min_value(1))]
     pub user_id: i64,
@@ -36,20 +38,18 @@ returns the permissions, and the package serves the route.
 
 ```rust
 use common::iam::rpc::Grants;
-use laravel::db::{self, col};
+use laravel::model::Relation;
 use archipelago::rpc::answers;
+
+use crate::models::{Permission, Role, User};
 
 #[answers(interceptors = [])]
 pub async fn grants(message: Grants) -> laravel::Result<Option<Vec<String>>> {
-    let mut names: Vec<String> = db::table("permissions as p")
-        .join("permission_role as pr", col("pr.permission_id").eq(col("p.id")))
-        .join("role_user as ru", col("ru.role_id").eq(col("pr.role_id")))
-        .filter(col("ru.user_id").eq(message.user_id))
-        .pluck::<String>("p.name")
+    let names = Permission::query()
+        .has_where(Permission::roles, Role::users.exists_where(User::id.eq(message.user_id)))
+        .order_by(Permission::name)
+        .pluck(Permission::name)
         .await?;
-
-    names.sort();
-    names.dedup();
 
     Ok(Some(names))
 }
@@ -115,13 +115,15 @@ use laravel::model::model;
 use laravel::time::Timestamp;
 use archipelago::shadow::shadow;
 
-#[shadow(service = "iam", source = "users", migrations = "src/iam/database/shadows/users")]
+use crate::foundation::enums::{Locale, Service};
+
+#[shadow(service = Service::Iam.name(), source = "users", migrations = "src/iam/database/shadows/users")]
 #[model(table = "iam_users")]
 pub struct UserShadow {
     pub id: i64,
     pub name: String,
     pub email: String,
-    pub locale: String,
+    pub locale: Locale,
     pub email_verified_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
@@ -132,12 +134,15 @@ In `iam`, the `User` model names this copy with `#[shadowed(UserShadow)]`. The p
 shared fields when `iam` changes a user:
 
 ```rust
+use common::foundation::enums::Locale;
 use common::iam::shadows::UserShadow;
 use laravel::auth::{Authenticatable, RememberToken};
 use laravel::hash::PasswordHash;
-use laravel::model::model;
+use laravel::model::{BelongsToMany, model};
 use laravel::time::Timestamp;
 use archipelago::shadow::shadowed;
+
+use crate::models::Role;
 
 #[shadowed(UserShadow)]
 #[model]
@@ -146,7 +151,7 @@ pub struct User {
     pub id: i64,
     pub name: String,
     pub email: String,
-    pub locale: String,
+    pub locale: Locale,
     pub email_verified_at: Option<Timestamp>,
     #[serde(skip)]
     pub password: PasswordHash,
@@ -154,6 +159,9 @@ pub struct User {
     pub remember_token: Option<RememberToken>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+
+    #[belongs_to_many]
+    pub roles: BelongsToMany<Role>,
 }
 ```
 
@@ -211,7 +219,7 @@ laravel-archipelago-stream-transport-redis = "0.4"
 laravel-archipelago-stream-publisher-outbox = "0.4"
 ```
 
-Then [register the providers and configure the service](docs/fr/understand/service.md): its name, the address of
+Then [register the providers and configure the service](docs/en/understand/service.md): its name, the address of
 `iam`, the shared signing secret and the Redis connection used for events.
 
 HTTP calls require a separate server process: set `RPC_HTTP_PORT` and run `./iam rpc:serve`.
