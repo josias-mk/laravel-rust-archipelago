@@ -644,7 +644,7 @@ autre langage décode ce texte pour lire la valeur, et l'encode en JSON pour en 
 | clé du flux | `stream:{stream}`, `{stream}` étant le champ `stream` de l'enveloppe |
 | publication | `XADD {clé} * envelope {json}` |
 | lecture | un groupe au nom du programme |
-| création du groupe | à partir de `0` |
+| création du groupe | à partir de `0`, ou de `$` pour ne lire que les événements écrits ensuite |
 | acquittement | `XACK` après traitement |
 
 ## Annoncer des lignes à copier

@@ -11,7 +11,8 @@ En développement, lancez-les avec `laravel <commande>` ; en production, avec le
 | `stream:skip` | écarte un événement qui bloque |
 | `stream:monitor` | retard du service, échecs, envois pas encore partis |
 | `stream:replay` | relit d'anciens événements |
-| `stream:trim` | retire du flux ce que tous les services qui le lisent ont confirmé |
+| `stream:prune` | retire du flux ce que tous les services qui le lisent ont confirmé |
+| `stream:clear [--force]` | retire tous les événements du flux, traités ou non ; demande une confirmation en production, sauf avec `--force` |
 | `stream:export <fichier>` | copie le flux dans une archive |
 | `stream:import <fichier>` | remet une archive dans le flux |
 | `stream:list-failures` | liste les échecs mis de côté par `defer` |
@@ -24,18 +25,19 @@ En développement, lancez-les avec `laravel <commande>` ; en production, avec le
 
 | Option | Commandes |
 |---|---|
-| `--stream` | `consume`, `skip`, `monitor`, `replay`, `trim`, `export`, `import`, et les quatre commandes des échecs : `default` quand elle manque |
+| `--stream` | `consume`, `skip`, `monitor`, `replay`, `prune`, `clear`, `export`, `import`, et les quatre commandes des échecs : `default` quand elle manque |
 | `--days` | `prune-consumptions` (`EVENT_STREAM_CONSUMER_HANDLE_ONCE_TIME` par défaut) |
 | `--event` | `retry-failures` : seulement les échecs des événements de ce nom |
 | `--handler` | `retry-failures`, `forget-failure` : seulement les échecs de ce handler |
-| `--hours` | `flush-failures` : seulement les échecs de plus de tant d'heures ; `trim` : retire jusqu'à tant d'heures avant l'exécution, sans `--until` |
+| `--hours` | `flush-failures` : seulement les échecs de plus de tant d'heures ; `prune` : retire jusqu'à tant d'heures avant l'exécution, sans `--until` |
 | `--since` | `replay`, `export`, `import` |
-| `--until` | `replay`, `skip`, `trim`, `export`, `import` |
+| `--until` | `replay`, `skip`, `prune`, `export`, `import` |
 | `--where` | `replay`, `export`, `import` |
 | `--emitter` | `export`, `import` |
 | `--acknowledged` | `export` : seulement ce que tous ont confirmé ; avec `--until`, la plus ancienne des deux limites |
-| `--trim` | `export` : retire ensuite du flux ce qui a été exporté ; pas avec `--since`, `--where`, `--emitter` |
-| `--services` | `trim`, `export --trim` : les services qui lisent le flux ; rien n'est retiré tant que l'un d'eux ne l'a jamais lu |
+| `--prune` | `export` : retire ensuite du flux ce qui a été exporté ; pas avec `--since`, `--where`, `--emitter` |
+| `--services` | `prune`, `export --prune` : des services qui lisent le flux ; rien n'est retiré tant que l'un d'eux ne l'a jamais lu |
+| `--force` | `clear` : sans confirmation en production |
 
 `--since` et `--until` prennent une date en UTC (`"2026-12-02 09:00"`), comme l'horloge de Laravel
 Rust, ou un identifiant d'entrée du flux (`1733130000000-0`) : l'identifiant vise un événement précis.

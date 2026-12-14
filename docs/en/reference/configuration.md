@@ -53,6 +53,7 @@ that connection (`archipelago::config::DistributedStore`).
 | `EVENT_STREAM_CONSUMER_TAKEOVER_TIME` | 60 s | delay before another process takes over what a stopped process held |
 | `EVENT_STREAM_CONSUMER_HEARTBEAT_TIME` | 20 s | interval for renewing or checking reservations |
 | `EVENT_STREAM_CONSUMER_SINGLE_ACTIVE` | `false` | only one process of the service reads at a time |
+| `EVENT_STREAM_CONSUMER_START` | `all` | where the service starts reading, at its first `stream:consume` only: `all` at the oldest event the stream keeps, `new` at the events written afterwards; a stream declared with `.start(…)` replaces it |
 | `EVENT_STREAM_CONSUMER_HANDLE_ONCE_TIME` | 7 days | how long `HandleOnce` successes and handled inbox rows are kept |
 | `EVENT_STREAM_CONSUMER_ON_FAILURE` | `block` | course when a handler has used up its tries: `block`, `skip` or `defer` |
 | `EVENT_STREAM_CONSUMER_BACKOFF_TIMES` | `2,4,8,16,32,60` | seconds to wait before each new try of a handler, and after each stream reading error; the last one repeats |
@@ -216,6 +217,12 @@ pub fn archipelago(config: &mut Config, env: &Env) {
         .stream("shadows", Stream::driver("redis"));
 }
 ```
+
+A stream also declares where the service starts reading it, at its first `stream:consume`:
+`.start(Start::New)` or `.start(Start::All)`, else `EVENT_STREAM_CONSUMER_START`. A `notifications`
+added later declares `default` as `Start::New`, so it sends no welcome mail for the registrations
+already in the stream, and `shadows` as `Start::All`, so its copy receives the user changes still in
+the stream.
 
 `default` exists without a declaration, with `EVENT_STREAM_TRANSPORT_DRIVER` and the service's
 settings; declaring it replaces its driver and its options. Any other stream is declared, at the

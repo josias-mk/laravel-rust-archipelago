@@ -31,7 +31,7 @@ pub use self::interceptors::{
     EmitNext, HandleNext, PropagateContext, PublishNext, ReceiveNext, StreamInterceptor, StreamInterceptors,
 };
 pub use self::publishers::{Publisher, send};
-pub use self::reader::{Liveness, Reader};
+pub use self::reader::{Liveness, Reader, Start};
 pub use self::declaration::Stream;
 pub use crate::wait::Backoff;
 
@@ -259,10 +259,17 @@ pub trait StreamTransport: Send + Sync + 'static {
     }
 
     // removes what every service reading the stream acknowledged, never past `until`; how many events went
-    fn trim(&self, stream: &str, until: &Position) -> impl Future<Output = laravel::Result<u64>> + Send {
+    fn prune(&self, stream: &str, until: &Position) -> impl Future<Output = laravel::Result<u64>> + Send {
         let _ = (stream, until);
 
-        async { Err(laravel::Error::msg("this stream driver can't trim its stream")) }
+        async { Err(laravel::Error::msg("this stream driver can't prune its stream")) }
+    }
+
+    // removes every event of the stream, handled or not; how many events went
+    fn clear(&self, stream: &str) -> impl Future<Output = laravel::Result<u64>> + Send {
+        let _ = stream;
+
+        async { Err(laravel::Error::msg("this stream driver can't clear its stream")) }
     }
 
     // `defer`'s failures, kept per service and stream; a second failure of the same handler on the same event

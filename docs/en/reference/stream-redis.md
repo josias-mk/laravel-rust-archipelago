@@ -62,7 +62,8 @@ notes under this name each event it gives it, until it is confirmed.
 | `retry_failure` | record copied into the retries with `XADD`, then erased, in a single script |
 | `was_handled`, `record_handled` | `EXISTS`, `SET … PX` |
 | `read` | `XRANGE`, without taking anything; with `acknowledged`, up to the confirmed limit at most |
-| `trim` | `XTRIM … MINID`, right after the older of `until` and the confirmed limit |
+| `prune` | `XTRIM … MINID`, right after the older of `until` and the confirmed limit |
+| `clear` | `XTRIM … MAXLEN 0`; the reading groups stay |
 
 The transport computes a limit for each read group: the last position read if no event is waiting
 for confirmation, or the position before the oldest waiting event. The stream's confirmed limit is the

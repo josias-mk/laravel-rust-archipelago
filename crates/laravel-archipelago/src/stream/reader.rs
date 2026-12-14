@@ -1,3 +1,4 @@
+use std::str::FromStr;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
@@ -20,8 +21,30 @@ pub struct Reader {
     takeover_time: Duration,
     heartbeat_time: Duration,
     single_active: bool,
+    start: Start,
     backoff_times: Backoff,
     alive: Arc<()>,
+}
+
+// where a service reads from at its first stream:consume; then it goes on from its own position
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Start {
+    // the oldest event the stream still keeps
+    All,
+    // only what is written once the service reads the stream
+    New,
+}
+
+impl FromStr for Start {
+    type Err = String;
+
+    fn from_str(value: &str) -> Result<Self, String> {
+        match value {
+            "all" => Ok(Self::All),
+            "new" => Ok(Self::New),
+            _ => Err(format!("`{value}` isn't one of: all, new")),
+        }
+    }
 }
 
 // tells a transport's background work whether the process still reads: it no longer does once the last copy
@@ -48,6 +71,7 @@ impl Reader {
             takeover_time: Duration::from(archipelago.consumer_takeover_time),
             heartbeat_time: Duration::from(archipelago.consumer_heartbeat_time),
             single_active: archipelago.consumer_single_active,
+            start: archipelago.start_of(stream),
             backoff_times: archipelago.consumer_backoff_times.clone(),
             alive: Arc::new(()),
         }
@@ -102,6 +126,11 @@ impl Reader {
     // EVENT_STREAM_CONSUMER_SINGLE_ACTIVE: one process of the service reads at a time
     pub fn single_active(&self) -> bool {
         self.single_active
+    }
+
+    // EVENT_STREAM_CONSUMER_START: where the service reads from at its first stream:consume
+    pub fn start(&self) -> Start {
+        self.start
     }
 
     // EVENT_STREAM_CONSUMER_BACKOFF_TIMES: the wait after the given number of errors in a row

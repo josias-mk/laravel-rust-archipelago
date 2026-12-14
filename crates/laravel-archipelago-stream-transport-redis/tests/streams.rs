@@ -724,7 +724,7 @@ async fn skip_sets_aside_ada_then_everything_up_to_an_entry() -> laravel::Result
 }
 
 #[tokio::test]
-async fn trim_waits_for_every_service_that_reads_the_stream() -> laravel::Result<()> {
+async fn prune_waits_for_every_service_that_reads_the_stream() -> laravel::Result<()> {
     let mut bench = Bench::new();
     let iam = bench.service("iam", []).await?;
     let analytics = bench.service("analytics", []).await?;
@@ -753,27 +753,27 @@ async fn trim_waits_for_every_service_that_reads_the_stream() -> laravel::Result
     .await?;
     stop(joining).await;
 
-    iam.command("stream:trim")
+    iam.command("stream:prune")
         .await
         .assert_successful()
-        .assert_error_output_contains("0 events trimmed");
+        .assert_error_output_contains("0 events pruned");
 
     sent.down_for(42, 0);
     let reading = consume(&notifications);
     eventually("notifications records Ada and Bob", async || Ok(sent.all() == [42, 7])).await?;
     stop(reading).await;
 
-    iam.command("stream:trim")
+    iam.command("stream:prune")
         .await
         .assert_successful()
-        .assert_error_output_contains("2 events trimmed");
+        .assert_error_output_contains("2 events pruned");
     assert!(entries(&iam, &bench.key).await?.ids.is_empty());
 
     bench.clean(&iam).await
 }
 
 #[tokio::test]
-async fn trim_waits_for_notifications_before_its_first_consume() -> laravel::Result<()> {
+async fn prune_waits_for_notifications_before_its_first_consume() -> laravel::Result<()> {
     let mut bench = Bench::new();
     let iam = bench.service("iam", []).await?;
     let analytics = bench.service("analytics", []).await?;
@@ -786,7 +786,7 @@ async fn trim_waits_for_notifications_before_its_first_consume() -> laravel::Res
     stop(reading).await;
 
     let services = format!("--services={},{}", bench.services[1], bench.services[2]);
-    iam.command(&format!("stream:trim {services}"))
+    iam.command(&format!("stream:prune {services}"))
         .await
         .assert_exit_code(1)
         .assert_error_output_contains("never read the default stream");
@@ -798,14 +798,95 @@ async fn trim_waits_for_notifications_before_its_first_consume() -> laravel::Res
     stop(reading).await;
 
     let ada = entries(&iam, &bench.key).await?.ids[0].id.clone();
-    iam.command(&format!("stream:trim --until={ada} {services}"))
+    iam.command(&format!("stream:prune --until={ada} {services}"))
         .await
         .assert_successful()
-        .assert_error_output_contains("1 events trimmed");
-    iam.command(&format!("stream:trim {services}"))
+        .assert_error_output_contains("1 events pruned");
+    iam.command(&format!("stream:prune {services}"))
         .await
         .assert_successful()
-        .assert_error_output_contains("1 events trimmed");
+        .assert_error_output_contains("1 events pruned");
+
+    bench.clean(&iam).await
+}
+
+#[tokio::test]
+async fn clear_drops_what_notifications_still_holds_and_it_goes_on_with_the_next_event() -> laravel::Result<()> {
+    let mut bench = Bench::new();
+    let iam = bench.service("iam", []).await?;
+    // what a stopped process held comes back to the next one after two seconds
+    let notifications = bench
+        .service(
+            "notifications",
+            [
+                ("EVENT_STREAM_CONSUMER_TAKEOVER_TIME", "2"),
+                ("EVENT_STREAM_CONSUMER_HEARTBEAT_TIME", "1"),
+            ],
+        )
+        .await?;
+    emit(&iam, &[42, 7]).await?;
+
+    let sent = signups(&notifications).await?;
+    sent.down_for(42, u32::MAX);
+    let joining = consume(&notifications);
+    eventually("notifications holds Ada", async || {
+        Ok(pending(&notifications, &bench.key, &bench.services[1]).await? > 0)
+    })
+    .await?;
+    stop(joining).await;
+
+    iam.command("stream:clear")
+        .await
+        .assert_successful()
+        .assert_error_output_contains("2 events cleared");
+    assert!(entries(&iam, &bench.key).await?.ids.is_empty());
+
+    sent.down_for(42, 0);
+    emit(&iam, &[8]).await?;
+    let reading = consume(&notifications);
+    eventually("notifications records only the event written after the clear", async || {
+        Ok(sent.all() == [8])
+    })
+    .await?;
+    stop(reading).await;
+
+    bench.clean(&iam).await
+}
+
+// XPENDING answers once `stream:consume` created the service's group
+async fn reads_the_stream(app: &Application, key: &str, group: &str) -> laravel::Result<bool> {
+    let (key, group) = (key.to_owned(), group.to_owned());
+
+    app.scope(async move || -> laravel::Result<bool> {
+        let reply: laravel::Result<StreamPendingReply> = shared()?.command("XPENDING").arg(&key).arg(&group).await;
+
+        Ok(reply.is_ok())
+    })
+    .await
+}
+
+#[tokio::test]
+async fn with_start_new_notifications_skips_what_was_written_before_its_first_consume() -> laravel::Result<()> {
+    let mut bench = Bench::new();
+    let iam = bench.service("iam", []).await?;
+    let notifications = bench.service("notifications", [("EVENT_STREAM_CONSUMER_START", "new")]).await?;
+    emit(&iam, &[42]).await?;
+
+    let sent = signups(&notifications).await?;
+    let reading = consume(&notifications);
+    eventually("notifications reads the stream", async || {
+        reads_the_stream(&notifications, &bench.key, &bench.services[1]).await
+    })
+    .await?;
+    emit(&iam, &[7]).await?;
+    eventually("notifications records Bob only", async || Ok(sent.all() == [7])).await?;
+    stop(reading).await;
+
+    // a restart goes on from notifications' own position
+    emit(&iam, &[8]).await?;
+    let reading = consume(&notifications);
+    eventually("notifications records the next one", async || Ok(sent.all() == [7, 8])).await?;
+    stop(reading).await;
 
     bench.clean(&iam).await
 }

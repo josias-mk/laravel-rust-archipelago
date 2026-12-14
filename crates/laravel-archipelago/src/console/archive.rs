@@ -157,8 +157,8 @@ pub async fn stream_replay(
 }
 
 /// Remove from the stream what every service reading it acknowledged, up to `--until` when given.
-#[command("stream:trim")]
-pub async fn stream_trim(
+#[command("stream:prune")]
+pub async fn stream_prune(
     /// The stream, `default` when left out.
     #[arg(long)]
     stream: Option<String>,
@@ -186,11 +186,41 @@ pub async fn stream_trim(
     let transport = handling::transport(&stream).await?;
     let unread = unread(&transport, &stream, &services).await?;
     if !unread.is_empty() {
-        console.error(format!("{} never read the {stream} stream: nothing trimmed.", unread.join(", ")));
+        console.error(format!("{} never read the {stream} stream: nothing pruned.", unread.join(", ")));
         return Ok(1);
     }
-    let trimmed = transport.trim(&stream, &until).await?;
-    console.success(format!("{trimmed} events trimmed from the {stream} stream."));
+    let pruned = transport.prune(&stream, &until).await?;
+    console.success(format!("{pruned} events pruned from the {stream} stream."));
+
+    Ok(0)
+}
+
+/// Remove every event of the stream, handled or not; asks for confirmation in production.
+#[command("stream:clear")]
+pub async fn stream_clear(
+    /// The stream, `default` when left out.
+    #[arg(long)]
+    stream: Option<String>,
+    /// Run without asking for confirmation in production.
+    #[arg(long)]
+    force: bool,
+    console: &mut Console,
+) -> laravel::Result<u8> {
+    let stream = stream.unwrap_or_else(|| "default".to_owned());
+    if !force && laravel::config().app.env.is_production() {
+        console.warn("The application is in production.");
+        let confirmed = console
+            .confirm(format!("Remove every event of the {stream} stream, handled or not?"))
+            .default(false)
+            .await?;
+        if !confirmed {
+            console.info("Command cancelled.");
+            return Ok(1);
+        }
+    }
+    let transport = handling::transport(&stream).await?;
+    let cleared = transport.clear(&stream).await?;
+    console.success(format!("{cleared} events cleared from the {stream} stream."));
 
     Ok(0)
 }
@@ -221,8 +251,8 @@ pub async fn stream_export(
     acknowledged: bool,
     /// Then remove from the stream what was exported, up to the last event read.
     #[arg(long)]
-    trim: bool,
-    /// With --trim: the services that read the stream, as for `stream:trim`.
+    prune: bool,
+    /// With --prune: the services that read the stream, as for `stream:prune`.
     #[arg(long, value_delimiter = ',')]
     services: Vec<String>,
     archipelago: Section<Archipelago>,
@@ -230,13 +260,13 @@ pub async fn stream_export(
 ) -> laravel::Result<u8> {
     let stream = stream.unwrap_or_else(|| "default".to_owned());
     let filter = Filter::new(since.as_deref(), until.as_deref(), condition.as_deref(), emitter)?;
-    if trim && (filter.since.is_some() || filter.name.is_some() || filter.emitter.is_some()) {
+    if prune && (filter.since.is_some() || filter.name.is_some() || filter.emitter.is_some()) {
         return Err(laravel::Error::msg(
-            "--trim removes everything up to the end of the export: leave --since, --where and --emitter out",
+            "--prune removes everything up to the end of the export: leave --since, --where and --emitter out",
         ));
     }
     let transport = handling::transport(&stream).await?;
-    if trim {
+    if prune {
         let unread = unread(&transport, &stream, &services).await?;
         if !unread.is_empty() {
             console.error(format!("{} never read the {stream} stream: nothing exported.", unread.join(", ")));
@@ -267,9 +297,9 @@ pub async fn stream_export(
     let exported = exported.load(Ordering::Relaxed);
     console.success(format!("{exported} events exported to {path}."));
     let last = lock(&last).take();
-    if let (true, Some(last)) = (trim, last) {
-        let trimmed = transport.trim(&stream, &Position::Entry(last)).await?;
-        console.success(format!("{trimmed} events trimmed from the {stream} stream."));
+    if let (true, Some(last)) = (prune, last) {
+        let pruned = transport.prune(&stream, &Position::Entry(last)).await?;
+        console.success(format!("{pruned} events pruned from the {stream} stream."));
     }
 
     Ok(0)

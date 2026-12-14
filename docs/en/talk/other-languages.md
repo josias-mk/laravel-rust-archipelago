@@ -643,7 +643,7 @@ decodes this text to read the value, and encodes it as JSON to send one.
 | stream key | `stream:{stream}`, `{stream}` being the envelope's `stream` field |
 | publishing | `XADD {key} * envelope {json}` |
 | reading | one group named after the program |
-| group creation | from `0` |
+| group creation | from `0`, or from `$` to read only the events written afterwards |
 | acknowledgement | `XACK` after handling |
 
 ## Announcing rows to copy

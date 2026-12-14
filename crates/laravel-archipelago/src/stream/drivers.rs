@@ -47,7 +47,9 @@ pub trait AnyStreamTransport: Send + Sync {
 
     fn read(&self, stream: &str, range: Range) -> BoxStream<'static, laravel::Result<Pulled>>;
 
-    fn trim<'a>(&'a self, stream: &'a str, until: &'a Position) -> BoxFuture<'a, laravel::Result<u64>>;
+    fn prune<'a>(&'a self, stream: &'a str, until: &'a Position) -> BoxFuture<'a, laravel::Result<u64>>;
+
+    fn clear<'a>(&'a self, stream: &'a str) -> BoxFuture<'a, laravel::Result<u64>>;
 
     fn record_failure<'a>(&'a self, service: &'a str, failure: &'a Failure) -> BoxFuture<'a, laravel::Result<()>>;
 
@@ -127,8 +129,12 @@ impl<T: StreamTransport> AnyStreamTransport for T {
         StreamTransport::read(self, stream, range)
     }
 
-    fn trim<'a>(&'a self, stream: &'a str, until: &'a Position) -> BoxFuture<'a, laravel::Result<u64>> {
-        Box::pin(StreamTransport::trim(self, stream, until))
+    fn prune<'a>(&'a self, stream: &'a str, until: &'a Position) -> BoxFuture<'a, laravel::Result<u64>> {
+        Box::pin(StreamTransport::prune(self, stream, until))
+    }
+
+    fn clear<'a>(&'a self, stream: &'a str) -> BoxFuture<'a, laravel::Result<u64>> {
+        Box::pin(StreamTransport::clear(self, stream))
     }
 
     fn record_failure<'a>(&'a self, service: &'a str, failure: &'a Failure) -> BoxFuture<'a, laravel::Result<()>> {

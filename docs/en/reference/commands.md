@@ -11,7 +11,8 @@ In development, run them with `laravel <command>`; in production, with the servi
 | `stream:skip` | sets aside a blocking event |
 | `stream:monitor` | the service's lag, failures, sends not yet gone |
 | `stream:replay` | reads old events again |
-| `stream:trim` | removes from the stream what all the services reading it have confirmed |
+| `stream:prune` | removes from the stream what all the services reading it have confirmed |
+| `stream:clear [--force]` | removes every event of the stream, handled or not; asks for a confirmation in production, unless `--force` |
 | `stream:export <file>` | copies the stream into an archive |
 | `stream:import <file>` | puts an archive back into the stream |
 | `stream:list-failures` | lists the failures set aside by `defer` |
@@ -24,18 +25,19 @@ In development, run them with `laravel <command>`; in production, with the servi
 
 | Option | Commands |
 |---|---|
-| `--stream` | `consume`, `skip`, `monitor`, `replay`, `trim`, `export`, `import`, and the four failure commands: `default` when missing |
+| `--stream` | `consume`, `skip`, `monitor`, `replay`, `prune`, `clear`, `export`, `import`, and the four failure commands: `default` when missing |
 | `--days` | `prune-consumptions` (`EVENT_STREAM_CONSUMER_HANDLE_ONCE_TIME` by default) |
 | `--event` | `retry-failures`: only the failures of the events with this name |
 | `--handler` | `retry-failures`, `forget-failure`: only the failures of this handler |
-| `--hours` | `flush-failures`: only the failures older than so many hours; `trim`: removes up to so many hours before the run, without `--until` |
+| `--hours` | `flush-failures`: only the failures older than so many hours; `prune`: removes up to so many hours before the run, without `--until` |
 | `--since` | `replay`, `export`, `import` |
-| `--until` | `replay`, `skip`, `trim`, `export`, `import` |
+| `--until` | `replay`, `skip`, `prune`, `export`, `import` |
 | `--where` | `replay`, `export`, `import` |
 | `--emitter` | `export`, `import` |
 | `--acknowledged` | `export`: only what everyone confirmed; with `--until`, the older of the two limits |
-| `--trim` | `export`: then removes from the stream what was exported; not with `--since`, `--where`, `--emitter` |
-| `--services` | `trim`, `export --trim`: the services that read the stream; nothing is removed as long as one of them has never read it |
+| `--prune` | `export`: then removes from the stream what was exported; not with `--since`, `--where`, `--emitter` |
+| `--services` | `prune`, `export --prune`: services that read the stream; nothing is removed as long as one of them has never read it |
+| `--force` | `clear`: without a confirmation in production |
 
 `--since` and `--until` take a date in UTC (`"2026-12-02 09:00"`), like Laravel Rust's clock, or a
 stream entry identifier (`1733130000000-0`): the identifier targets a precise event.

@@ -1,6 +1,6 @@
 use laravel::time::ExactDuration;
 
-use crate::stream::{HandlerOptions, OnHandleFailure};
+use crate::stream::{HandlerOptions, OnHandleFailure, Start};
 use crate::wait::Backoff;
 
 // a stream the service declares in its configuration file, with its transport and the options of its handlers:
@@ -9,6 +9,7 @@ use crate::wait::Backoff;
 pub struct Stream {
     pub(crate) driver: String,
     pub(crate) options: HandlerOptions,
+    pub(crate) start: Option<Start>,
 }
 
 impl Stream {
@@ -16,7 +17,16 @@ impl Stream {
         Self {
             driver: name.into(),
             options: HandlerOptions::default(),
+            start: None,
         }
+    }
+
+    // where the service reads this stream from at its first stream:consume; EVENT_STREAM_CONSUMER_START otherwise
+    #[must_use]
+    pub fn start(mut self, start: Start) -> Self {
+        self.start = Some(start);
+
+        self
     }
 
     // tries before `on_failure` applies; with `block`, it tries until the handler succeeds

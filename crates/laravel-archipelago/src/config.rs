@@ -5,7 +5,7 @@ use laravel::time::ExactDuration;
 
 #[cfg(feature = "database")]
 use crate::shadow::{Keeper, Kept};
-use crate::stream::{HandlerOptions, OnHandleFailure, Stream};
+use crate::stream::{HandlerOptions, OnHandleFailure, Start, Stream};
 use crate::wait::Backoff;
 
 #[cfg(feature = "distributed-cache")]
@@ -39,6 +39,8 @@ pub struct Archipelago {
     pub consumer_heartbeat_time: ExactDuration,
     #[env("EVENT_STREAM_CONSUMER_SINGLE_ACTIVE", default = false)]
     pub consumer_single_active: bool,
+    #[env("EVENT_STREAM_CONSUMER_START", default = Start::All)]
+    pub consumer_start: Start,
     // how long an event already handled, received again, isn't handled again: 7 days
     #[env("EVENT_STREAM_CONSUMER_HANDLE_ONCE_TIME", seconds, default = 604_800)]
     pub consumer_handle_once_time: ExactDuration,
@@ -101,6 +103,12 @@ impl Archipelago {
             Some(declared) => declared.options.clone().or(&service),
             None => service,
         }
+    }
+
+    // where the service reads this stream from at its first stream:consume: the stream's declaration, then
+    // EVENT_STREAM_CONSUMER_START
+    pub fn start_of(&self, stream: &str) -> Start {
+        self.streams.get(stream).and_then(|declared| declared.start).unwrap_or(self.consumer_start)
     }
 
     pub(crate) fn declared_streams(&self) -> impl Iterator<Item = (&str, &Stream)> {

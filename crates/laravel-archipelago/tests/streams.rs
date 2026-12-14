@@ -872,7 +872,7 @@ async fn replay_skips_what_a_handler_behind_handle_once_already_did(app: Applica
 }
 
 #[laravel::test(app = analytics)]
-async fn trim_removes_only_what_was_acknowledged(app: Application) -> laravel::Result<()> {
+async fn prune_removes_only_what_was_acknowledged(app: Application) -> laravel::Result<()> {
     let signups = laravel::resolve::<Signups>().await?;
     UserRegistered { user_id: 42 }.emit().await?;
     consume(&app).await;
@@ -880,10 +880,10 @@ async fn trim_removes_only_what_was_acknowledged(app: Application) -> laravel::R
     UserRegistered { user_id: 7 }.emit().await?;
     consume(&app).await;
 
-    app.command("stream:trim")
+    app.command("stream:prune")
         .await
         .assert_successful()
-        .assert_error_output_contains("1 events trimmed");
+        .assert_error_output_contains("1 events pruned");
     app.command("stream:replay")
         .await
         .assert_error_output_contains("1 events replayed");
@@ -892,27 +892,69 @@ async fn trim_removes_only_what_was_acknowledged(app: Application) -> laravel::R
 }
 
 #[laravel::test(app = analytics)]
-async fn trim_stops_at_until(app: Application) -> laravel::Result<()> {
+async fn prune_stops_at_until(app: Application) -> laravel::Result<()> {
     UserRegistered { user_id: 42 }.emit().await?;
     UserRegistered { user_id: 7 }.emit().await?;
     consume(&app).await;
 
     // what the schedule of run/streams.md gives: a week is kept, so nothing sent just now goes
-    app.command("stream:trim --hours=168")
+    app.command("stream:prune --hours=168")
         .await
         .assert_successful()
-        .assert_error_output_contains("0 events trimmed");
-    app.command("stream:trim --hours=168 --until=1")
+        .assert_error_output_contains("0 events pruned");
+    app.command("stream:prune --hours=168 --until=1")
         .await
         .assert_failed()
         .assert_error_output_contains("can't be given together");
-    app.command("stream:trim --until=1")
+    app.command("stream:prune --until=1")
         .await
         .assert_successful()
-        .assert_error_output_contains("1 events trimmed");
+        .assert_error_output_contains("1 events pruned");
     app.command("stream:replay")
         .await
         .assert_error_output_contains("1 events replayed");
+
+    Ok(())
+}
+
+#[laravel::test(app = analytics)]
+async fn clear_removes_what_analytics_has_not_handled_yet(app: Application) -> laravel::Result<()> {
+    let signups = laravel::resolve::<Signups>().await?;
+    UserRegistered { user_id: 42 }.emit().await?;
+    consume(&app).await;
+    signups.down_for(7, u32::MAX);
+    UserRegistered { user_id: 7 }.emit().await?;
+    consume(&app).await;
+
+    app.command("stream:clear")
+        .await
+        .assert_successful()
+        .assert_error_output_contains("2 events cleared");
+    app.command("stream:replay")
+        .await
+        .assert_error_output_contains("0 events replayed");
+
+    Ok(())
+}
+
+fn analytics_in_production() -> Application {
+    service("analytics").with_env("APP_ENV", "production").create()
+}
+
+#[laravel::test(app = analytics_in_production)]
+async fn in_production_clear_asks_first_unless_forced(app: Application) -> laravel::Result<()> {
+    UserRegistered { user_id: 42 }.emit().await?;
+    let question = "Remove every event of the default stream, handled or not?";
+
+    app.command("stream:clear")
+        .expects_confirmation(question, false)
+        .await
+        .assert_failed();
+    // the refusal removed nothing: Ada's registration is still there to clear
+    app.command("stream:clear --force")
+        .await
+        .assert_successful()
+        .assert_error_output_contains("1 events cleared");
 
     Ok(())
 }
@@ -938,7 +980,7 @@ async fn an_export_imported_again_is_received_again(app: Application) -> laravel
     let line: Envelope = serde_json::from_str(archive.trim())?;
     assert_eq!(line.payload, json!({ "user_id": 42 }));
 
-    app.command("stream:trim").await.assert_successful();
+    app.command("stream:prune").await.assert_successful();
     app.command("stream:import events.jsonl")
         .await
         .assert_successful()
@@ -996,7 +1038,7 @@ async fn until_and_acknowledged_keep_the_older_bound(app: Application) -> larave
 }
 
 #[laravel::test(app = analytics_archiving)]
-async fn an_export_trims_only_what_it_exported(app: Application) -> laravel::Result<()> {
+async fn an_export_prunes_only_what_it_exported(app: Application) -> laravel::Result<()> {
     let disk = laravel::storage::fake("local")?;
     let signups = laravel::resolve::<Signups>().await?;
     UserRegistered { user_id: 42 }.emit().await?;
@@ -1005,12 +1047,12 @@ async fn an_export_trims_only_what_it_exported(app: Application) -> laravel::Res
     UserRegistered { user_id: 7 }.emit().await?;
     consume(&app).await;
 
-    app.command("stream:export events.jsonl --since=1 --trim").await.assert_failed();
-    app.command("stream:export events.jsonl --acknowledged --trim")
+    app.command("stream:export events.jsonl --since=1 --prune").await.assert_failed();
+    app.command("stream:export events.jsonl --acknowledged --prune")
         .await
         .assert_successful()
         .assert_error_output_contains("1 events exported")
-        .assert_error_output_contains("1 events trimmed");
+        .assert_error_output_contains("1 events pruned");
     let archive = String::from_utf8(disk.get("events.jsonl").await?.to_vec())?;
     let line: Envelope = serde_json::from_str(archive.trim())?;
     assert_eq!(line.payload, json!({ "user_id": 42 }));

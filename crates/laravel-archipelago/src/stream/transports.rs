@@ -22,7 +22,7 @@ pub(crate) struct Memory {
 #[derive(Default)]
 struct State {
     next: u64,
-    // every event published, until `trim` removes those acknowledged
+    // every event published, until `prune` removes those acknowledged or `clear` all of them
     streams: HashMap<String, VecDeque<Kept>>,
     // by service and stream
     retries: HashMap<(String, String), VecDeque<(u64, Failure)>>,
@@ -230,19 +230,30 @@ impl StreamTransport for Memory {
         .boxed()
     }
 
-    async fn trim(&self, stream: &str, until: &Position) -> laravel::Result<u64> {
+    async fn prune(&self, stream: &str, until: &Position) -> laravel::Result<u64> {
         let mut state = lock(&self.state);
         let Some(events) = state.streams.get_mut(stream) else {
             return Ok(0);
         };
         let asked = Range { until: Some(until.clone()), ..Range::default() };
-        let mut trimmed = 0;
+        let mut pruned = 0;
         while events.front().is_some_and(|kept| kept.acknowledged && within(kept, &asked)) {
             events.pop_front();
-            trimmed += 1;
+            pruned += 1;
         }
 
-        Ok(trimmed)
+        Ok(pruned)
+    }
+
+    async fn clear(&self, stream: &str) -> laravel::Result<u64> {
+        let mut state = lock(&self.state);
+        let Some(events) = state.streams.get_mut(stream) else {
+            return Ok(0);
+        };
+        let cleared = events.len() as u64;
+        events.clear();
+
+        Ok(cleared)
     }
 
     async fn record_failure(&self, service: &str, failure: &Failure) -> laravel::Result<()> {

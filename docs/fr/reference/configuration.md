@@ -53,6 +53,7 @@ se choisit à l'appel, avec `.connection(nom).remember(…)` ; pour y effacer, d
 | `EVENT_STREAM_CONSUMER_TAKEOVER_TIME` | 60 s | délai avant qu'un autre processus reprenne ce qu'un processus arrêté tenait |
 | `EVENT_STREAM_CONSUMER_HEARTBEAT_TIME` | 20 s | intervalle de renouvellement ou de vérification des réservations |
 | `EVENT_STREAM_CONSUMER_SINGLE_ACTIVE` | `false` | un seul processus du service lit à la fois |
+| `EVENT_STREAM_CONSUMER_START` | `all` | où le service commence à lire, à son premier `stream:consume` seulement : `all` au plus ancien événement que le flux garde, `new` aux événements écrits ensuite ; un flux déclaré avec `.start(…)` le remplace |
 | `EVENT_STREAM_CONSUMER_HANDLE_ONCE_TIME` | 7 jours | conservation des réussites gardées par `HandleOnce` et des lignes d'inbox traitées |
 | `EVENT_STREAM_CONSUMER_ON_FAILURE` | `block` | conduite quand un handler a épuisé ses essais : `block`, `skip` ou `defer` |
 | `EVENT_STREAM_CONSUMER_BACKOFF_TIMES` | `2,4,8,16,32,60` | secondes d'attente avant chaque nouvel essai d'un handler, et après chaque erreur de lecture du flux ; la dernière se répète |
@@ -220,6 +221,12 @@ pub fn archipelago(config: &mut Config, env: &Env) {
         .stream("shadows", Stream::driver("redis"));
 }
 ```
+
+Un flux déclare aussi où le service commence à le lire, à son premier `stream:consume` :
+`.start(Start::New)` ou `.start(Start::All)`, sinon `EVENT_STREAM_CONSUMER_START`. Un `notifications`
+ajouté plus tard déclare `default` en `Start::New`, pour ne pas envoyer de mail de bienvenue aux
+inscriptions déjà dans le flux, et `shadows` en `Start::All`, pour que sa copie reçoive les changements
+d'utilisateurs encore dans le flux.
 
 `default` existe sans déclaration, avec `EVENT_STREAM_TRANSPORT_DRIVER` et les réglages du service ; le
 déclarer remplace son pilote et ses options. Tout autre flux se déclare, chez le service qui envoie et

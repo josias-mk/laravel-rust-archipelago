@@ -36,11 +36,8 @@ fn stream_maintenance(schedule: &mut Schedule) {
     schedule.command("stream:prune-consumptions").daily();
     // For handlers using defer.
     schedule.command("stream:flush-failures --hours=168").daily();
-    // Run in iam only; analytics and notifications read the default stream.
-    // Keep seven days available for stream:replay.
-    schedule
-        .command("stream:trim --hours=168 --services=analytics,notifications")
-        .daily();
+    // iam is the only emitter on the default stream; seven days stay for stream:replay.
+    schedule.command("stream:prune --hours=168").daily();
 }
 ```
 
@@ -48,16 +45,42 @@ fn stream_maintenance(schedule: &mut Schedule) {
 |---|---|
 | `stream:prune-consumptions` | une inbox sans fin |
 | `stream:flush-failures --hours=168` | des échecs gardés sans fin |
-| `stream:trim` | un flux qui remplit la mémoire de Redis |
+| `stream:prune` | un flux qui remplit la mémoire de Redis |
 
 L'outbox ne demande aucune commande de nettoyage : le publisher supprime les lignes dont l'envoi est confirmé.
 `stream:prune-consumptions` garde les lignes `EVENT_STREAM_CONSUMER_HANDLE_ONCE_TIME` (7 jours) :
 au-delà, un événement relu serait traité de nouveau. Avec `direct`, les réussites de `HandleOnce`
 gardées par le transport expirent d'elles-mêmes après la même durée.
-`stream:trim` ne retire que ce que tous les services qui lisent le flux ont confirmé, et rien
-après `--until` ou `--hours` (la date de la tâche, lue à chaque passage) : `--hours=168` garde 7 jours, ce que `stream:replay` peut relire. Redis ne connaît un service qu'à son premier
-`stream:consume` : `--services` nomme les services qui lisent le flux, et `stream:trim` ne retire rien
-tant que l'un d'eux ne l'a jamais lu.
+`stream:prune` ne retire que ce que tous les services qui lisent le flux ont confirmé, et rien
+après `--until` ou `--hours` (la date de la tâche, lue à chaque passage) : `--hours=168` garde
+7 jours, ce que `stream:replay` peut relire. Le flux est commun aux trois services : une seule tâche
+suffit, et elle tourne dans `iam`, le seul service qui écrit sur le flux `default`.
+
+Redis ne connaît un service qu'à son premier `stream:consume`, et un nouveau service lit le flux
+depuis son début : démarré dans les 7 jours, il ne perd rien de ce que le flux garde. Pour un service
+déployé mais pas encore démarré, `--services=<nom>` empêche `stream:prune` de retirer quoi que ce soit
+tant que ce service n'a jamais lu le flux.
+
+Un service ajouté plus tard qui ne veut pas des anciens événements démarre avec
+`EVENT_STREAM_CONSUMER_START=new` : un `notifications` ajouté au cinquième jour n'envoie alors pas de
+mail de bienvenue aux inscriptions déjà dans le flux, seulement aux suivantes. Ce service n'a rien à
+protéger, et `--services` est inutile pour lui. Le réglage ne compte qu'au premier `stream:consume` :
+ensuite, le service reprend à sa propre position. Un flux déclaré avec `.start(…)` le remplace pour
+ce flux : `notifications` peut lire `default` en `Start::New` et `shadows` en `Start::All`
+([déclarer un flux](/fr/reference/configuration)).
+
+## Vider le flux
+
+`stream:clear` retire tous les événements du flux, traités ou non, comme `queue:clear` le fait pour
+une file de jobs : par exemple un flux rempli d'événements mal formés pendant le développement. En
+production, la commande demande une confirmation ; `--force` la lance sans la demander. Chaque service
+garde sa position et reprend au premier événement écrit après. Les échecs gardés pour une relance
+restent : chacun garde le message entier.
+
+```shell
+./iam stream:clear
+./iam stream:clear --stream=shadows --force
+```
 
 ## Un handler qui échoue
 
@@ -164,7 +187,7 @@ ne confirme pas l'événement : le travail à reprendre n'est pas abandonné.
 Si plusieurs handlers du service lisent cet événement, seul celui qui a échoué est gardé, et lui seul
 sera relancé. Un échec par événement et par handler : livré de nouveau et en échec une seconde fois,
 le même handler ajoute un échec au premier au lieu d'en créer un autre. L'échec garde le message
-entier : `stream:trim` peut retirer l'événement du flux sans que la relance le perde. Avec le consumer
+entier : `stream:prune` peut retirer l'événement du flux sans que la relance le perde. Avec le consumer
 `inbox`, les échecs sont des lignes de sa table.
 
 ```shell
@@ -236,8 +259,8 @@ bouge pas et les nouveaux événements continuent d'être traités. Un handler a
 ./notifications stream:flush-failures --hours=48
 ```
 
-Un service retiré garde sa position, et `stream:trim` conserve tout ce qu'il n'a pas lu. Retirez-le de
-`--services`, puis supprimez son groupe dans chaque flux qu'il lisait, `{stream}` étant le nom du flux :
+Un service retiré garde sa position, et `stream:prune` conserve tout ce qu'il n'a pas lu. Supprimez
+son groupe dans chaque flux qu'il lisait, `{stream}` étant le nom du flux :
 
 ```shell
 redis-cli -n 5 XGROUP DESTROY stream:{stream} analytics
@@ -246,15 +269,15 @@ redis-cli -n 5 XGROUP DESTROY stream:{stream} analytics
 ## Archiver
 
 ```shell
-./iam stream:export archives/events.jsonl --until="2026-12-01 00:00" --acknowledged --trim --services=analytics,notifications
+./iam stream:export archives/events.jsonl --until="2026-12-01 00:00" --acknowledged --prune
 ./iam stream:import archives/events.jsonl
 ```
 
 L'export copie le contenu du flux, une enveloppe par ligne, sur le disque de Laravel Rust que nomme
 `EVENT_STREAM_ARCHIVE_DISK` (le disque par défaut quand il est vide). `--acknowledged` ne garde que ce
 que tous les services qui lisent le flux ont confirmé ; avec `--until`, l'export s'arrête à la plus
-ancienne des deux limites. `--trim` retire ensuite du flux exactement ce que l'export a lu : lancées
-l'une après l'autre, `stream:export` puis `stream:trim` calculeraient chacune sa limite, et un
+ancienne des deux limites. `--prune` retire ensuite du flux exactement ce que l'export a lu : lancées
+l'une après l'autre, `stream:export` puis `stream:prune` calculeraient chacune sa limite, et un
 événement confirmé entre les deux serait retiré sans être archivé. L'import remet une archive dans ses flux, avec les mêmes
 identifiants : tous les services la reçoivent de nouveau. Une archive ne garde pas les positions du
 flux : à l'import, `--since` et `--until` prennent des dates. Pour qu'un seul service relise, prenez

@@ -14,7 +14,8 @@ use laravel::stream::{BoxStream, StreamExt, try_stream};
 use laravel::time::Timestamp;
 use archipelago::__private::redis_milliseconds as millis;
 use archipelago::stream::{
-    Envelope, Failure, Hold, Liveness, Position, Published, Pulled, Range, Reader, StreamStatus, StreamTransport,
+    Envelope, Failure, Hold, Liveness, Position, Published, Pulled, Range, Reader, Start, StreamStatus,
+    StreamTransport,
 };
 use tokio::task::JoinHandle;
 
@@ -157,7 +158,7 @@ impl RedisStreamTransport {
         redis::connection(&self.config.connection)
     }
 
-    // for `read` with `acknowledged` and for `trim`: the least of every group, what it read or just before the
+    // for `read` with `acknowledged` and for `prune`: the least of every group, what it read or just before the
     // oldest event it still holds; `None` when nothing is
     async fn confirmed_until(&self, stream: &str) -> laravel::Result<Option<String>> {
         let redis = self.redis()?;
@@ -282,14 +283,13 @@ impl RedisStreamTransport {
             .insert(reader.name().to_owned(), state);
     }
 
-    async fn create_group(&self, redis: &Connection, key: &str, group: &str) -> laravel::Result<()> {
-        // from 0: a service added later still reads what was announced before it
+    async fn create_group(&self, redis: &Connection, key: &str, group: &str, from: &str) -> laravel::Result<()> {
         let created = redis
             .command::<String>("XGROUP")
             .arg("CREATE")
             .arg(key)
             .arg(group)
-            .arg("0")
+            .arg(from)
             .arg("MKSTREAM")
             .await;
 
@@ -304,8 +304,14 @@ impl RedisStreamTransport {
         let keys = self.keys(reader);
         let group = reader.service();
         if !state.groups_ready {
-            self.create_group(&redis, &keys.stream, group).await?;
-            self.create_group(&redis, &keys.retries, group).await?;
+            // `0`: a service added later still reads what was announced before it; `$`: only what comes next
+            let from = match reader.start() {
+                Start::All => "0",
+                Start::New => "$",
+            };
+            self.create_group(&redis, &keys.stream, group, from).await?;
+            // the retries are this service's own: always all of them
+            self.create_group(&redis, &keys.retries, group, "0").await?;
             state.groups_ready = true;
         }
 
@@ -864,7 +870,7 @@ impl StreamTransport for RedisStreamTransport {
         .boxed()
     }
 
-    async fn trim(&self, stream: &str, until: &Position) -> laravel::Result<u64> {
+    async fn prune(&self, stream: &str, until: &Position) -> laravel::Result<u64> {
         let Some(confirmed) = self.confirmed_until(stream).await? else {
             return Ok(0);
         };
@@ -874,7 +880,7 @@ impl StreamTransport for RedisStreamTransport {
             (ms, u64::MAX) => (ms + 1, 0),
             (ms, seq) => (ms, seq + 1),
         };
-        let trimmed: u64 = self
+        let pruned: u64 = self
             .redis()?
             .command("XTRIM")
             .arg(self.config.key(stream))
@@ -882,7 +888,20 @@ impl StreamTransport for RedisStreamTransport {
             .arg(format!("{ms}-{seq}"))
             .await?;
 
-        Ok(trimmed)
+        Ok(pruned)
+    }
+
+    // the groups stay: each service goes on with the next event written
+    async fn clear(&self, stream: &str) -> laravel::Result<u64> {
+        let cleared: u64 = self
+            .redis()?
+            .command("XTRIM")
+            .arg(self.config.key(stream))
+            .arg("MAXLEN")
+            .arg(0)
+            .await?;
+
+        Ok(cleared)
     }
 
     async fn record_failure(&self, service: &str, failure: &Failure) -> laravel::Result<()> {

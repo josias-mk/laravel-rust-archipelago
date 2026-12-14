@@ -34,11 +34,8 @@ fn stream_maintenance(schedule: &mut Schedule) {
     schedule.command("stream:prune-consumptions").daily();
     // For handlers using defer.
     schedule.command("stream:flush-failures --hours=168").daily();
-    // Run in iam only; analytics and notifications read the default stream.
-    // Keep seven days available for stream:replay.
-    schedule
-        .command("stream:trim --hours=168 --services=analytics,notifications")
-        .daily();
+    // iam is the only emitter on the default stream; seven days stay for stream:replay.
+    schedule.command("stream:prune --hours=168").daily();
 }
 ```
 
@@ -46,16 +43,41 @@ fn stream_maintenance(schedule: &mut Schedule) {
 |---|---|
 | `stream:prune-consumptions` | an endless inbox |
 | `stream:flush-failures --hours=168` | failures kept forever |
-| `stream:trim` | a stream that fills Redis's memory |
+| `stream:prune` | a stream that fills Redis's memory |
 
 The outbox needs no cleanup command: the publisher deletes the rows whose sending is confirmed.
 `stream:prune-consumptions` keeps the rows for `EVENT_STREAM_CONSUMER_HANDLE_ONCE_TIME` (7 days): beyond
 that, an event read again would be handled again. With `direct`, the `HandleOnce` successes kept by the
-transport expire on their own after the same duration. `stream:trim` only removes what all the services
+transport expire on their own after the same duration. `stream:prune` only removes what all the services
 reading the stream have confirmed, and nothing after `--until` or `--hours` (the task's date, read on
-each run): `--hours=168` keeps 7 days, which `stream:replay` can read again. Redis only knows a service
-from its first `stream:consume`: `--services` names the services that read the stream, and
-`stream:trim` removes nothing as long as one of them has never read it.
+each run): `--hours=168` keeps 7 days, which `stream:replay` can read again. The stream is shared by
+the three services: one task is enough, and it runs in `iam`, the only service that writes to the
+`default` stream.
+
+Redis only knows a service from its first `stream:consume`, and a new service reads the stream from
+its start: started within the 7 days, it misses nothing the stream keeps. For a service deployed but
+not started yet, `--services=<name>` stops `stream:prune` from removing anything as long as that
+service has never read the stream.
+
+A service added later that doesn't want the old events starts with `EVENT_STREAM_CONSUMER_START=new`:
+a `notifications` added on the fifth day then sends no welcome mail for the registrations already in
+the stream, only for the next ones. That service has nothing to protect, and `--services` is useless
+for it. The setting only counts at the first `stream:consume`: afterwards, the service goes on from its
+own position. A stream declared with `.start(…)` replaces it for that stream: `notifications` can read
+`default` as `Start::New` and `shadows` as `Start::All` ([declaring a stream](/en/reference/configuration)).
+
+## Clearing the stream
+
+`stream:clear` removes every event of the stream, handled or not, as `queue:clear` does for a job
+queue: for example, a stream filled with malformed events during development. In production, the
+command asks for a confirmation; `--force` runs it without asking. Each service keeps its position and
+goes on with the first event written afterwards. The failures kept for a retry stay: each keeps the
+whole message.
+
+```shell
+./iam stream:clear
+./iam stream:clear --stream=shadows --force
+```
 
 ## A failing handler
 
@@ -161,7 +183,7 @@ doesn't confirm the event: the work to resume isn't abandoned.
 If several handlers of the service read this event, only the one that failed is kept, and only it will
 be retried. One failure per event and per handler: delivered again and failing a second time, the same
 handler adds a failure to the first instead of creating another. The failure keeps the whole message:
-`stream:trim` can remove the event from the stream without the retry losing it. With the `inbox`
+`stream:prune` can remove the event from the stream without the retry losing it. With the `inbox`
 consumer, failures are rows of its table.
 
 ```shell
@@ -233,8 +255,8 @@ has already handled; the others run again, and must cope with it.
 ./notifications stream:flush-failures --hours=48
 ```
 
-A removed service keeps its position, and `stream:trim` keeps everything it hasn't read. Remove it from
-`--services`, then delete its group in each stream it read, `{stream}` being the stream's name:
+A removed service keeps its position, and `stream:prune` keeps everything it hasn't read. Delete its
+group in each stream it read, `{stream}` being the stream's name:
 
 ```shell
 redis-cli -n 5 XGROUP DESTROY stream:{stream} analytics
@@ -243,15 +265,15 @@ redis-cli -n 5 XGROUP DESTROY stream:{stream} analytics
 ## Archiving
 
 ```shell
-./iam stream:export archives/events.jsonl --until="2026-12-01 00:00" --acknowledged --trim --services=analytics,notifications
+./iam stream:export archives/events.jsonl --until="2026-12-01 00:00" --acknowledged --prune
 ./iam stream:import archives/events.jsonl
 ```
 
 The export copies the stream's contents, one envelope per line, to the Laravel Rust disk named by
 `EVENT_STREAM_ARCHIVE_DISK` (the default disk when it is empty). `--acknowledged` only keeps what all
 the services reading the stream have confirmed; with `--until`, the export stops at the older of the
-two limits. `--trim` then removes from the stream exactly what the export read: run one after the
-other, `stream:export` then `stream:trim` would each compute its own limit, and an event confirmed in
+two limits. `--prune` then removes from the stream exactly what the export read: run one after the
+other, `stream:export` then `stream:prune` would each compute its own limit, and an event confirmed in
 between would be removed without being archived. The import puts an archive back into its streams,
 with the same identifiers: every service receives it again. An archive doesn't keep the stream's
 positions: on import, `--since` and `--until` take dates. For a single service to read again, use

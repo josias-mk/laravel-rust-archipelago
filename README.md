@@ -187,7 +187,7 @@ changes how the call reaches `iam`; the code that sends `Grants` stays the same.
 
 | Crate | What it does |
 |---|---|
-| `laravel-archipelago` | calls, events, copies, interceptors and stream commands such as `stream:consume` and `stream:trim` |
+| `laravel-archipelago` | calls, events, copies, interceptors and stream commands such as `stream:consume` and `stream:prune` |
 | `laravel-archipelago-rpc-http` | sends and receives calls over HTTP |
 | `laravel-archipelago-stream-transport-redis` | carries events over Redis Streams |
 | `laravel-archipelago-stream-publisher-outbox` | stores events before sending; `stream:publish` resumes sending after a process stops |

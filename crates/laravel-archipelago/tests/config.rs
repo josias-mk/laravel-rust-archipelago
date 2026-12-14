@@ -7,7 +7,7 @@ use laravel::foundation::ApplicationBuilder;
 use archipelago::ArchipelagoServiceProvider;
 use archipelago::config::Archipelago;
 use archipelago::rpc::{Call, RpcTransport};
-use archipelago::stream::{Backoff, OnHandleFailure, Stream};
+use archipelago::stream::{Backoff, OnHandleFailure, Start, Stream};
 use serde_json::Value;
 
 // a call driver of this test only: an application has it once its configuration holds the Loopback section
@@ -55,6 +55,7 @@ fn an_unset_variable_takes_the_documented_default() {
         Duration::from_secs(20)
     );
     assert!(!archipelago.consumer_single_active);
+    assert_eq!(archipelago.consumer_start, Start::All);
     assert_eq!(
         Duration::from(archipelago.consumer_handle_once_time),
         Duration::from_secs(7 * 24 * 3600)
@@ -119,10 +120,12 @@ fn the_env_chooses_the_event_stream() {
             ("EVENT_STREAM_CONSUMER_DRIVER", "inbox"),
             ("EVENT_STREAM_CONSUMER_ON_FAILURE", "defer"),
             ("EVENT_STREAM_CONSUMER_BACKOFF_TIMES", "1,5"),
+            ("EVENT_STREAM_CONSUMER_START", "new"),
         ])
         .create();
     let archipelago = app.config().section::<Archipelago>();
 
+    assert_eq!(archipelago.consumer_start, Start::New);
     assert_eq!(archipelago.transport_driver, "memory");
     assert_eq!(archipelago.publisher_driver, "direct");
     assert_eq!(archipelago.consumer_driver, "inbox");
@@ -226,6 +229,16 @@ fn notifications_does_not_start_with_an_unknown_conduct_on_failure() {
 }
 
 #[test]
+fn notifications_does_not_start_with_an_unknown_start() {
+    let error = start_error([("EVENT_STREAM_CONSUMER_START", "last")]);
+
+    assert!(
+        error.contains("`EVENT_STREAM_CONSUMER_START` is set to `last`, which is invalid: `last` isn't one of: all, new"),
+        "{error}"
+    );
+}
+
+#[test]
 fn notifications_does_not_start_with_an_unreadable_backoff() {
     let error = start_error([("EVENT_STREAM_CONSUMER_BACKOFF_TIMES", "2s,4s")]);
 
@@ -248,6 +261,22 @@ async fn a_forgotten_consumer_library_stops_the_service() {
         error.contains("EVENT_STREAM_CONSUMER_DRIVER is `inbox`, which isn't a registered stream consumer"),
         "{error}"
     );
+}
+
+// notifications added later: no late welcome mail from `default`, every user change still in `shadows`
+#[test]
+fn a_stream_declared_with_its_start_overrides_the_env() {
+    let app = notifications([("EVENT_STREAM_CONSUMER_START", "new")])
+        .with_config(|config: &mut Config, _env: &laravel::config::Env| {
+            config
+                .section_mut::<Archipelago>()
+                .stream("shadows", Stream::driver("redis").start(Start::All));
+        })
+        .create();
+    let archipelago = app.config().section::<Archipelago>();
+
+    assert_eq!(archipelago.start_of("default"), Start::New);
+    assert_eq!(archipelago.start_of("shadows"), Start::All);
 }
 
 #[tokio::test]

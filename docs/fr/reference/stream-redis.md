@@ -62,7 +62,8 @@ sous ce nom chaque événement qu'il lui donne, jusqu'à sa confirmation.
 | `retry_failure` | fiche copiée dans les relances par `XADD`, puis effacée, en un seul script |
 | `was_handled`, `record_handled` | `EXISTS`, `SET … PX` |
 | `read` | `XRANGE`, sans rien prendre ; avec `acknowledged`, jusqu'à la limite confirmée au plus |
-| `trim` | `XTRIM … MINID`, juste après la plus ancienne de `until` et de la limite confirmée |
+| `prune` | `XTRIM … MINID`, juste après la plus ancienne de `until` et de la limite confirmée |
+| `clear` | `XTRIM … MAXLEN 0` ; les groupes de lecture restent |
 
 Le transport calcule une limite pour chaque groupe de lecture : la dernière position lue si aucun
 événement n'attend de confirmation, ou la position précédant le plus ancien événement en attente.

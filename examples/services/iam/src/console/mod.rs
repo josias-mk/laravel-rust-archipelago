@@ -4,9 +4,6 @@ use laravel::schedule::{self, Schedule};
 fn stream_maintenance(schedule: &mut Schedule) {
     // For handlers using defer.
     schedule.command("stream:flush-failures --hours=168").daily();
-    // Run in iam only; analytics and notifications read the default stream.
-    // Keep seven days available for stream:replay.
-    schedule
-        .command("stream:trim --hours=168 --services=analytics,notifications")
-        .daily();
+    // iam is the only emitter on the default stream; seven days stay for stream:replay.
+    schedule.command("stream:prune --hours=168").daily();
 }

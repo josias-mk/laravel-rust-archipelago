@@ -194,7 +194,8 @@ async fn failures(&self, service: &str, stream: &str) -> laravel::Result<Vec<Fai
 async fn forget_failure(&self, service: &str, failure: &Failure) -> laravel::Result<bool>;
 async fn retry_failure(&self, service: &str, failure: &Failure) -> laravel::Result<bool>;
 fn read(&self, stream: &str, range: Range) -> BoxStream<'static, laravel::Result<Pulled>>;
-async fn trim(&self, stream: &str, until: &Position) -> laravel::Result<u64>;
+async fn prune(&self, stream: &str, until: &Position) -> laravel::Result<u64>;
+async fn clear(&self, stream: &str) -> laravel::Result<u64>;
 async fn was_handled(&self, service: &str, envelope: &Envelope, handler: &str) -> laravel::Result<bool>;
 async fn record_handled(&self, service: &str, envelope: &Envelope, handler: &str, ttl: Duration) -> laravel::Result<()>;
 ```
@@ -208,7 +209,8 @@ async fn record_handled(&self, service: &str, envelope: &Envelope, handler: &str
 | `record_failure`, `failures`, `forget_failure`, `retry_failure` | `defer` avec `direct`, et les commandes des échecs | un échec `defer` n'est pas gardé : l'événement revient, comme avec `block` |
 | `was_handled`, `record_handled` | l'intercepteur `HandleOnce` | le handler échoue à chaque livraison |
 | `read` | `stream:replay`, `stream:export` | la commande échoue |
-| `trim` | `stream:trim`, `stream:export --trim` | la commande échoue |
+| `prune` | `stream:prune`, `stream:export --prune` | la commande échoue |
+| `clear` | `stream:clear` | la commande échoue |
 
 Avec la réception `direct`, le consumer est le composant qui exécute les fonctions de traitement.
 Quand une fonction épuise ses essais avec la règle `defer`, le consumer construit un `Failure` :
@@ -230,7 +232,7 @@ fonctions associées à l'événement. Si l'échec a déjà été relancé ou su
 Votre méthode `record_handled` conserve la réussite d'une fonction pendant la durée `ttl`, fournie
 par l'intercepteur `HandleOnce` contre les doubles traitements.
 
-`read` avec `range.acknowledged` et `trim` s'arrêtent tous deux avant le premier événement qu'un des
+`read` avec `range.acknowledged` et `prune` s'arrêtent tous deux avant le premier événement qu'un des
 services qui lisent le flux n'a pas confirmé ; `range.until` et `until` ne font que les arrêter plus tôt.
 Le pilote compare lui-même les deux limites : lui seul sait ordonner ses positions.
 
@@ -434,11 +436,11 @@ au consumer `inbox`.
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use async_nats::jetstream::consumer::{AckPolicy, pull};
+use async_nats::jetstream::consumer::{AckPolicy, DeliverPolicy, pull};
 use async_nats::jetstream::message::PublishMessage;
 use async_nats::jetstream::{self, AckKind, Message, stream};
 use futures::StreamExt;
-use archipelago::stream::{Envelope, Hold, Published, Pulled, Reader, StreamTransport};
+use archipelago::stream::{Envelope, Hold, Published, Pulled, Reader, Start, StreamTransport};
 
 pub struct NatsStreamTransport {
     jetstream: jetstream::Context,
@@ -511,6 +513,11 @@ impl StreamTransport for NatsStreamTransport {
                 pull::Config {
                     durable_name: Some(reader.service().to_owned()),
                     ack_policy: AckPolicy::Explicit,
+                    // EVENT_STREAM_CONSUMER_START, read by NATS when it creates the consumer.
+                    deliver_policy: match reader.start() {
+                        Start::All => DeliverPolicy::All,
+                        Start::New => DeliverPolicy::New,
+                    },
                     // An unacknowledged message becomes available after the takeover delay.
                     ack_wait: reader.takeover_time(),
                     max_ack_pending: 1,
