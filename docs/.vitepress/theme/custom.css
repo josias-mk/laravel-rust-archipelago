@@ -13,3 +13,31 @@
   width: fit-content;
   margin: 0 auto;
 }
+
+/* the home page ends with its cards: no empty band below them */
+.Layout .VPContent.is-home .VPHome {
+  margin-bottom: 0;
+}
+
+/* the home page sits in the middle of the window when the window is tall enough, and keeps the same
+   gap above and below it when the window is too short */
+.Layout .VPContent.is-home {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 100vh;
+  padding-bottom: calc(var(--vp-nav-height) / 2);
+}
+
+.Layout .VPContent.is-home .VPHero {
+  padding-top: calc(var(--vp-nav-height) * 1.5 + var(--vp-layout-top-height, 0px));
+}
+
+/* a card under the pointer keeps its frame and takes the colour of the site's name on its title */
+.Layout .VPHomeFeatures .VPFeature.link:hover {
+  border-color: var(--vp-c-bg-soft);
+}
+
+.Layout .VPHomeFeatures .VPFeature.link:hover .title {
+  color: var(--vp-home-hero-name-color);
+}
