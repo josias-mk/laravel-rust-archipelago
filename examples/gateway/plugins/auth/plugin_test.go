@@ -2,7 +2,9 @@ package gatewayauth
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -15,6 +17,23 @@ import (
 
 	"github.com/acme/gatewayauth/redis/redistest"
 )
+
+// the secret X-Identity is signed with in these tests
+const gatewaySecret = "another-secret"
+
+// the gateway's settings for these tests, calling iam at host with a sign key drawn for the test
+func testConfig(t *testing.T, host string) *Config {
+	_, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	config := CreateConfig()
+	config.Rpc, config.RpcCaller, config.RpcSignKey = host, "gateway", hex.EncodeToString(key.Seed())
+	config.GatewaySecret = gatewaySecret
+
+	return config
+}
 
 // iam answers 42 for Ada's token and 404 for any other
 func iam(t *testing.T) *httptest.Server {
@@ -34,10 +53,7 @@ func iam(t *testing.T) *httptest.Server {
 
 // the gateway in front of a service that notes the request it receives
 func gateway(t *testing.T, host string, reached **http.Request) http.Handler {
-	config := CreateConfig()
-	config.Rpc, config.RpcSecret, config.GatewaySecret = host, "a-secret", "another-secret"
-
-	handler, err := New(context.Background(), http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { *reached = r }), config, "auth")
+	handler, err := New(context.Background(), http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { *reached = r }), testConfig(t, host), "auth")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +83,7 @@ func TestAServiceIsReachedWithTheIdentityOfTheTokenOwner(t *testing.T) {
 		t.Fatalf("X-Identity = %q, want {payload}.{signature}", reached.Header.Get("X-Identity"))
 	}
 
-	mac := hmac.New(sha256.New, []byte("another-secret"))
+	mac := hmac.New(sha256.New, []byte(gatewaySecret))
 	mac.Write([]byte(payload))
 	if signature != hex.EncodeToString(mac.Sum(nil)) {
 		t.Error("X-Identity is signed with the gateway's secret")
@@ -102,7 +118,13 @@ func TestWithoutAKnownTokenTheServiceIsNeverReached(t *testing.T) {
 
 func TestTheGatewayDoesNotStartWithoutItsSecrets(t *testing.T) {
 	if _, err := New(context.Background(), http.NotFoundHandler(), CreateConfig(), "auth"); err == nil {
-		t.Error("a gateway without rpc, rpcSecret and gatewaySecret must not start")
+		t.Error("a gateway without rpc, rpcCaller, rpcSignKey and gatewaySecret must not start")
+	}
+
+	config := testConfig(t, "http://iam")
+	config.RpcSignKey = "not-a-key"
+	if _, err := New(context.Background(), http.NotFoundHandler(), config, "auth"); err == nil {
+		t.Error("a gateway whose sign key isn't an Ed25519 key must not start")
 	}
 }
 
@@ -117,8 +139,7 @@ func TestATokenIamWroteInGatewayCacheReachesTheServiceWithoutAskingIam(t *testin
 	hash := sha256.Sum256([]byte("ada-token"))
 	cache := redistest.Serve(t, map[string]string{"0:iam:token:" + hex.EncodeToString(hash[:]): "42"})
 
-	config := CreateConfig()
-	config.Rpc, config.RpcSecret, config.GatewaySecret = server.URL, "a-secret", "another-secret"
+	config := testConfig(t, server.URL)
 	config.Redis, config.RedisUser, config.RedisPassword = cache, "gateway", "a-password"
 	var reached *http.Request
 	handler, err := New(context.Background(), http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { reached = r }), config, "auth")
@@ -146,8 +167,7 @@ func TestATokenMissingFromGatewayCacheIsAskedToIam(t *testing.T) {
 	server := iam(t)
 	defer server.Close()
 
-	config := CreateConfig()
-	config.Rpc, config.RpcSecret, config.GatewaySecret = server.URL, "a-secret", "another-secret"
+	config := testConfig(t, server.URL)
 	config.Redis, config.RedisUser = redistest.Serve(t, map[string]string{}), "gateway"
 	var reached *http.Request
 	handler, err := New(context.Background(), http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { reached = r }), config, "auth")

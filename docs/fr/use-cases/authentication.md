@@ -48,7 +48,8 @@ Chez `iam`, la fonction qui y répond garde aussi la réponse dans le Redis de l
 fin du jeton : la passerelle la lira directement la fois suivante.
 
 **2. La passerelle vérifie le jeton.** Elle lit d'abord la réponse gardée ; sinon, elle envoie
-`FindUserByToken` à `iam`, signé avec `RPC_SECRET`. Pour un propriétaire trouvé, elle signe
+`FindUserByToken` à `iam`, signé sous le nom `gateway` avec son `RPC_SIGN_KEY` ; `iam` le vérifie avec
+`RPC_GATEWAY_VERIFY_KEY`, et `FindUserByToken` n'accepte que la passerelle. Pour un propriétaire trouvé, elle signe
 `X-Identity` avec `GATEWAY_SECRET` : un contenu `{sub, exp}` en base64url, suivi de sa signature
 HMAC-SHA256.
 

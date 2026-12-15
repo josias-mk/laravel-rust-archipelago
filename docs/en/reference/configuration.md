@@ -24,8 +24,37 @@ time with the operation's name followed by `_SIZE` (`PULL_SIZE`, `READ_SIZE`, `P
 | `SERVICE_NAME` | required | the service's name |
 | `RPC_DRIVER` | `http` | call driver |
 | `RPC_TIMEOUT` | 2 s | longest wait for an answer |
-| `RPC_BREAKER_FAILURE_COUNT` | 5 | failures in a row before a service is put aside |
+| `RPC_BREAKER_FAILURE_COUNT` | 0, off | failures in a row before a service is put aside; 0 never puts it aside |
 | `RPC_BREAKER_OPEN_TIME` | 10 s | how long it is put aside |
+| `RPC_SIGN_KEY` | empty | the key the service signs its calls with; a service that sends calls needs it |
+| `RPC_TIMESTAMP_TOLERANCE` | 30 s | largest gap, either way, between a call's signed time and the time it is received |
+
+### The calls' signature
+
+Each service signs its calls with its own key, `RPC_SIGN_KEY`. The called service declares, in its
+configuration file, each service allowed to call it and its verifying key. That
+verifying key can't sign: reading it doesn't let anyone pass for the caller. At `iam`:
+
+```rust
+use common::foundation::enums::Service;
+use laravel::config::{Config, Env};
+use archipelago::config::Archipelago;
+
+pub fn archipelago(config: &mut Config, env: &Env) {
+    config
+        .section_mut::<Archipelago>()
+        .caller(Service::Analytics.name(), env.require::<String>("RPC_ANALYTICS_VERIFY_KEY"))
+        .caller(Service::Gateway.name(), env.require::<String>("RPC_GATEWAY_VERIFY_KEY"));
+}
+```
+
+`rpc:serve` refuses to start when a caller named in an `#[answers(callers = [...])]` has no key, and
+names those callers.
+
+`rpc:keys`, run at `analytics`, writes its `RPC_SIGN_KEY` to `.env` and prints the verifying key to give
+`iam` as `RPC_ANALYTICS_VERIFY_KEY`. `rpc:keys --show` prints the keys without writing a file. A call is
+refused (403) when its caller isn't declared, when its signature doesn't match, or when its time is
+more than `RPC_TIMESTAMP_TOLERANCE` away. A malformed key stops the service from starting.
 
 ### Distributed cache (`distributed-cache` feature)
 
@@ -87,8 +116,9 @@ most after twice this duration without renewal.
 | `EVENT_STREAM_ARCHIVE_DISK` | empty | Laravel Rust disk for exports; empty, the `FILESYSTEM_DISK` one |
 | `SHADOW_ANNOUNCE_SIZE` | 100 | rows of the source table read at a time when the owner announces them all: `shadows:announce`, answer to `shadows:want` |
 
-- **`RPC_TIMEOUT`**, **`RPC_BREAKER_FAILURE_COUNT`** and **`RPC_BREAKER_OPEN_TIME`** apply to every
-  call driver: [when a call fails](/en/talk/calls#when-it-fails) describes putting aside.
+- **`RPC_TIMEOUT`** applies to every call driver. **`RPC_BREAKER_FAILURE_COUNT`** and
+  **`RPC_BREAKER_OPEN_TIME`** serve the HTTP driver only: [when a call fails](/en/talk/calls#when-it-fails)
+  describes putting aside.
 - **`EVENT_STREAM_CONSUMER_ON_FAILURE`** and **`EVENT_STREAM_CONSUMER_BACKOFF_TIMES`** apply to the
   handlers that don't declare these options. A handler replaces them with its options
   (`#[stream_handler(tries = 3, backoff = [10.seconds(), 1.minutes()], on_failure = defer)]`), a stream

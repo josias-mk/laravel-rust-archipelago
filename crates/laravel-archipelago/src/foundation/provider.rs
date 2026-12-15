@@ -65,6 +65,7 @@ impl ServiceProvider for ArchipelagoServiceProvider {
                 rpc.join(", ")
             )));
         }
+        crate::rpc::auth::check(archipelago)?;
         let twice = crate::rpc::answers::answered_twice();
         if !twice.is_empty() {
             return Err(laravel::Error::msg(format!(

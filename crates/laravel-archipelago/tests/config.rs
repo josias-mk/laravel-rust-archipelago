@@ -34,7 +34,7 @@ fn an_unset_variable_takes_the_documented_default() {
     assert_eq!(archipelago.name, "analytics");
     assert_eq!(archipelago.rpc_driver, "http");
     assert_eq!(Duration::from(archipelago.rpc_timeout), Duration::from_secs(2));
-    assert_eq!(archipelago.rpc_breaker_failure_count, 5);
+    assert_eq!(archipelago.rpc_breaker_failure_count, 0);
     assert_eq!(
         Duration::from(archipelago.rpc_breaker_open_time),
         Duration::from_secs(10)

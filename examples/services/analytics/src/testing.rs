@@ -17,7 +17,6 @@ pub fn configure() -> ApplicationBuilder {
             ("DATABASE_URL", "sqlite::memory:"),
             ("CACHE_STORE", "memory"),
             ("IAM_HOST", "http://127.0.0.1:9001"),
-            ("RPC_SECRET", "a-secret-for-tests"),
             ("GATEWAY_SECRET", "another-secret-for-tests"),
             ("EVENT_STREAM_TRANSPORT_DRIVER", "memory"),
             ("EVENT_STREAM_PUBLISHER_DRIVER", "direct"),

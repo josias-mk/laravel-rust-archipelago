@@ -1,8 +1,8 @@
 # The example behind Traefik, the only way in: http://localhost:8000. The services' own ports stay
 # private; Traefik routes only /{service}/api, never the calls between services.
-# Three networks: `public` (Traefik, the services and iam-rpc, which Traefik asks who owns a token),
-# `internal` (the services, Postgres, Redis) and `gateway` (iam-rpc, Traefik and gateway-cache):
-# Traefik reaches neither Postgres nor the services' Redis.
+# Three networks: `public` (Traefik and the services' APIs), `internal` (the services, iam-rpc,
+# Postgres, Redis) and `gateway` (iam-rpc, which Traefik asks who owns a token, Traefik and
+# gateway-cache): Traefik reaches neither Postgres nor the services' Redis.
 # docker compose -f examples/deploy/compose.yml up --build
 # One image per service; WITH_* choose what each container runs (supervisord.conf).
 # Development values only: in production, set real secrets.
@@ -10,7 +10,6 @@
 x-env: &env
   APP_KEY: "base64:YXJjaGlwZWxhZ28tZXhhbXBsZS1rZXktMzJieXRlcyE="
   DB_CONNECTION: postgres
-  RPC_SECRET: ${RPC_SECRET:-a-long-shared-secret}
   GATEWAY_SECRET: ${GATEWAY_SECRET:-another-long-secret}
   EVENT_STREAM_TRANSPORT_DRIVER: redis
   # Shared Redis for the event stream and cached RPC answers.
@@ -76,11 +75,14 @@ services:
   # iam's calls between services, from iam's image: they never wait behind the API's requests.
   iam-rpc:
     image: archipelago-example:iam
-    networks: [public, internal, gateway]
+    networks: [internal, gateway]
     environment:
       <<: *env
       SERVICE_NAME: iam
       RPC_HTTP_PORT: "9001"
+      # iam's callers: each one's verifying key. Each pair's other half is the caller's RPC_SIGN_KEY.
+      RPC_ANALYTICS_VERIFY_KEY: ${RPC_ANALYTICS_VERIFY_KEY:-a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0}
+      RPC_GATEWAY_VERIFY_KEY: ${RPC_GATEWAY_VERIFY_KEY:-d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737}
       DATABASE_URL: postgres://postgres:postgres@postgres/iam
       # FindUserByToken writes its answer there for the gateway.
       GATEWAY_REDIS_URL: redis://iam:${GATEWAY_CACHE_IAM_PASSWORD:-iam-password}@gateway-cache:6379
@@ -102,6 +104,7 @@ services:
     environment:
       <<: *env
       SERVICE_NAME: analytics
+      RPC_SIGN_KEY: ${RPC_ANALYTICS_PRIVATE_SIGN_KEY:-2222222222222222222222222222222222222222222222222222222222222222}
       SERVER_PORT: "8003"
       DATABASE_URL: postgres://postgres:postgres@postgres/analytics
       IAM_HOST: http://iam-rpc:9001
@@ -147,7 +150,8 @@ services:
     networks: [public, gateway]
     working_dir: /
     environment:
-      RPC_SECRET: ${RPC_SECRET:-a-long-shared-secret}
+      SERVICE_NAME: gateway
+      RPC_SIGN_KEY: ${RPC_GATEWAY_PRIVATE_SIGN_KEY:-1111111111111111111111111111111111111111111111111111111111111111}
       GATEWAY_SECRET: ${GATEWAY_SECRET:-another-long-secret}
       GATEWAY_CACHE_GATEWAY_PASSWORD: ${GATEWAY_CACHE_GATEWAY_PASSWORD:-gateway-password}
       IAM_HOST: http://iam-rpc:9001

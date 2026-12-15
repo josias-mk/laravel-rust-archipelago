@@ -2,13 +2,13 @@ use std::time::Duration;
 
 use laravel::http::client::{self, Error as ClientError};
 use archipelago::config::Archipelago;
+use archipelago::rpc::auth::{Signature, Signed};
 use archipelago::rpc::{Call, RpcTransport, Unavailable};
 use serde_json::{Value, json};
 
 use crate::breaker::Breaker;
 use crate::config::RpcHttp;
 use crate::headers;
-use crate::signature::sign;
 
 pub struct HttpTransport {
     config: RpcHttp,
@@ -17,7 +17,7 @@ pub struct HttpTransport {
 }
 
 impl HttpTransport {
-    // RPC_TIMEOUT, RPC_BREAKER_FAILURE_COUNT and RPC_BREAKER_OPEN_TIME are the core's, for every call driver
+    // RPC_TIMEOUT, RPC_BREAKER_FAILURE_COUNT and RPC_BREAKER_OPEN_TIME are the core's settings
     pub fn new(config: RpcHttp, archipelago: &Archipelago) -> Self {
         let breaker = Breaker::new(
             archipelago.rpc_breaker_failure_count,
@@ -49,14 +49,18 @@ impl RpcTransport for HttpTransport {
             .path(&call.service, &call.version.to_string(), &call.message);
         let body = json!({ "payload": call.payload }).to_string();
         let context = serde_json::to_string(&call.headers)?;
-        let timestamp = laravel::now().timestamp().as_second().to_string();
-        let signature = sign(&self.config.secret, &timestamp, &path, &body, &context)?;
+        let signature = Signature::of(&Signed {
+            route: &path,
+            body: &body,
+            context: &context,
+        })?;
 
         let response = client::post(format!("{}{path}", host.trim_end_matches('/')))
             .accept_json()
-            .header(headers::TIMESTAMP, timestamp)
+            .header(headers::CALLER, signature.caller)
+            .header(headers::TIMESTAMP, signature.timestamp)
             .header(headers::CONTEXT, context)
-            .header(headers::SIGNATURE, signature)
+            .header(headers::SIGNATURE, signature.value)
             .body(body, "application/json")
             .timeout(self.timeout)
             .await;

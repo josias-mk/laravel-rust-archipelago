@@ -7,8 +7,8 @@ Les valeurs simples viennent du `.env` :
 ```ini
 SERVICE_NAME=analytics
 IAM_HOST=http://127.0.0.1:9001
-# The same values in every service; the gateway shares RPC_SECRET too.
-RPC_SECRET=a-long-shared-secret
+# The key analytics signs its calls with, written by `rpc:keys`.
+RPC_SIGN_KEY=2222222222222222222222222222222222222222222222222222222222222222
 # How calls travel: http.
 RPC_DRIVER=http
 # How events travel: redis or memory.
@@ -58,9 +58,11 @@ d'application.
 
 ## Ce qui est commun ou séparé entre les services
 
-- **Commun à tous les services** : `RPC_SECRET`, sans quoi les appels sont refusés, et le Redis du flux
-  et des réponses gardées.
-- **Séparé pour chaque service** : sa base de données, et la base Redis de ses files.
+- **À partager** : le Redis du flux et des réponses gardées, et, pour chaque service qui envoie des
+  appels, sa clé de vérification, donnée aux services qu'il appelle : `iam` reçoit
+  `RPC_ANALYTICS_VERIFY_KEY` et `RPC_GATEWAY_VERIFY_KEY` ([la signature des appels](/fr/reference/configuration#la-signature-des-appels)).
+- **Séparé pour chaque service** : sa base de données, la base Redis de ses files et son `RPC_SIGN_KEY`,
+  qui ne quitte jamais le service.
 
 ## La bibliothèque commune
 

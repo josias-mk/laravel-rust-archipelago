@@ -1,18 +1,31 @@
 package rpc
 
 import (
-	"crypto/hmac"
-	"crypto/sha256"
+	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 )
+
+// newGateway is a client calling as the gateway, with a key drawn for the test.
+func newGateway(t *testing.T, server *httptest.Server) (Client, ed25519.PublicKey) {
+	public, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := NewClient(server.URL, "gateway", hex.EncodeToString(private.Seed()), server.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return client, public
+}
 
 func TestSignsTheCallAsTheServicesVerifyIt(t *testing.T) {
 	now := time.Unix(1794050000, 0)
@@ -26,7 +39,7 @@ func TestSignsTheCallAsTheServicesVerifyIt(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := Client{Host: server.URL, Secret: "a-secret", HTTP: server.Client()}
+	client, public := newGateway(t, server)
 	answer, ok := client.Call("iam", 1, "find-user-by-token", map[string]any{"token": "k3J"}, now)
 
 	if !ok || string(answer) != "42" {
@@ -38,6 +51,9 @@ func TestSignsTheCallAsTheServicesVerifyIt(t *testing.T) {
 	if body != `{"payload":{"token":"k3J"}}` {
 		t.Errorf("body = %q", body)
 	}
+	if header.Get("X-Rpc-Caller") != "gateway" {
+		t.Errorf("caller = %q", header.Get("X-Rpc-Caller"))
+	}
 	if header.Get("X-Rpc-Timestamp") != strconv.FormatInt(now.Unix(), 10) {
 		t.Errorf("timestamp = %q", header.Get("X-Rpc-Timestamp"))
 	}
@@ -47,10 +63,29 @@ func TestSignsTheCallAsTheServicesVerifyIt(t *testing.T) {
 		t.Errorf("context = %q, want a call-id", header.Get("X-Rpc-Context"))
 	}
 
-	mac := hmac.New(sha256.New, []byte("a-secret"))
-	mac.Write([]byte(strings.Join([]string{header.Get("X-Rpc-Timestamp"), path, body, header.Get("X-Rpc-Context")}, "\n")))
-	if header.Get("X-Rpc-Signature") != hex.EncodeToString(mac.Sum(nil)) {
-		t.Errorf("the signature is hmac(secret, timestamp, path, body, context) joined by newlines")
+	signature, _ := hex.DecodeString(header.Get("X-Rpc-Signature"))
+	signed := Signed("gateway", header.Get("X-Rpc-Timestamp"), path, []byte(body), []byte(header.Get("X-Rpc-Context")))
+	if !ed25519.Verify(public, signed, signature) {
+		t.Error("iam must check the signature with the gateway's verifying key")
+	}
+}
+
+// The same vector as the Rust package's test: Go and Rust sign the same bytes.
+func TestSignsTheBytesTheRustPackageSigns(t *testing.T) {
+	seed, _ := hex.DecodeString("1111111111111111111111111111111111111111111111111111111111111111")
+	signed := Signed("gateway", "1794050000", "/iam/rpc/1/find-user-by-token", []byte(`{"payload":{"token":"k3J"}}`), []byte(`{"call-id":"a"}`))
+	want := "a434275b84e45a79acd61b4632060842d59eb058a74c8145d29ee6c8d7a48f59c3fc680ce736f8c28d501101adab4a514feedcbf64503b8819b21983a8741009"
+
+	if got := hex.EncodeToString(ed25519.Sign(ed25519.NewKeyFromSeed(seed), signed)); got != want {
+		t.Errorf("signature = %s, want %s", got, want)
+	}
+}
+
+func TestAWrongSignKeyIsRefusedAtTheStart(t *testing.T) {
+	for _, key := range []string{"", "not-hex", "1111"} {
+		if _, err := NewClient("http://iam", "gateway", key, http.DefaultClient); err == nil {
+			t.Errorf("the key %q must be refused", key)
+		}
 	}
 }
 
@@ -60,14 +95,14 @@ func TestAnswers404AsNothing(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := Client{Host: server.URL, Secret: "a-secret", HTTP: server.Client()}
+	client, _ := newGateway(t, server)
 
 	if _, ok := client.Call("iam", 1, "find-user-by-token", map[string]any{"token": "never-given"}, time.Now()); ok {
 		t.Error("a 404 means iam knows no such token")
 	}
 }
 
-func TestAnEachCallHasANewCallID(t *testing.T) {
+func TestEachCallHasANewCallID(t *testing.T) {
 	seen := map[string]bool{}
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -76,7 +111,7 @@ func TestAnEachCallHasANewCallID(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := Client{Host: server.URL, Secret: "a-secret", HTTP: server.Client()}
+	client, _ := newGateway(t, server)
 	client.Call("iam", 1, "find-user-by-token", map[string]any{"token": "k3J"}, time.Now())
 	client.Call("iam", 1, "find-user-by-token", map[string]any{"token": "k3J"}, time.Now())
 

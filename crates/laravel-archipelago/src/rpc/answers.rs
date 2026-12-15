@@ -8,6 +8,7 @@ use serde_json::Value;
 use crate::Archipelago;
 use crate::rpc::interceptors::AnyRpcInterceptor;
 use crate::rpc::{Call, Message, Next, RpcInterceptors};
+use crate::rpc::auth::Caller;
 
 // A function marked #[answers], found when the service receives a call...
 #[doc(hidden)]
@@ -16,6 +17,7 @@ pub struct __Answer {
     pub message: &'static str,
     pub version: u32,
     pub function: fn() -> &'static str,
+    pub callers: fn() -> Vec<&'static str>,
     pub handle: fn(Value) -> BoxFuture<'static, laravel::Result<Option<Value>>>,
     pub interceptors: fn() -> Vec<Arc<dyn AnyRpcInterceptor>>,
 }
@@ -36,7 +38,20 @@ pub(crate) fn answered_twice() -> Vec<String> {
     twice
 }
 
+// every caller that `service`'s #[answers] functions name, once each
+pub(crate) fn named_callers(service: &str) -> Vec<&'static str> {
+    let mut callers: Vec<&'static str> = inventory::iter::<__Answer>()
+        .filter(|answer| answer.service == service)
+        .flat_map(|answer| (answer.callers)())
+        .collect();
+    callers.sort_unstable();
+    callers.dedup();
+
+    callers
+}
+
 struct Answering {
+    callers: Vec<&'static str>,
     handle: fn(Value) -> BoxFuture<'static, laravel::Result<Option<Value>>>,
     interceptors: Vec<Arc<dyn AnyRpcInterceptor>>,
 }
@@ -47,6 +62,7 @@ fn answering<'a>(service: &'a str, message: &'a str, version: u32) -> Option<&'a
         inventory::iter::<__Answer>()
             .map(|answer| {
                 let answering = Answering {
+                    callers: (answer.callers)(),
                     handle: answer.handle,
                     interceptors: (answer.interceptors)(),
                 };
@@ -59,7 +75,7 @@ fn answering<'a>(service: &'a str, message: &'a str, version: u32) -> Option<&'a
     INDEX.get(&(service, message, version))
 }
 
-pub async fn answer(call: Call) -> laravel::Result<Option<Value>> {
+pub async fn answer(call: Call, caller: Caller) -> laravel::Result<Option<Value>> {
     let config = laravel::config();
     let service = &config.section::<Archipelago>().name;
     let Some(answering) = answering(service, &call.message, call.version) else {
@@ -68,6 +84,9 @@ pub async fn answer(call: Call) -> laravel::Result<Option<Value>> {
             format!("{service} doesn't answer {} version {}", call.message, call.version),
         ));
     };
+    if !answering.callers.contains(&caller.name()) {
+        return Err(laravel::abort(403));
+    }
 
     let mut interceptors = laravel::resolve::<RpcInterceptors>().await?.list().to_vec();
     interceptors.extend(answering.interceptors.iter().cloned());

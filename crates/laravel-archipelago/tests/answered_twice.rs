@@ -2,21 +2,21 @@ mod common;
 
 use archipelago::rpc::answers;
 
-use crate::common::{Grants, service};
+use crate::common::{ANALYTICS, Grants, IAM, service};
 
-#[answers]
+#[answers(callers = [ANALYTICS])]
 async fn grants(message: Grants) -> laravel::Result<Option<Vec<String>>> {
     Ok(common::grants(&message))
 }
 
-#[answers]
+#[answers(callers = [ANALYTICS])]
 async fn grants_from_roles(message: Grants) -> laravel::Result<Option<Vec<String>>> {
     Ok(common::grants(&message))
 }
 
 #[tokio::test]
 async fn iam_does_not_start_when_two_functions_answer_grants() {
-    let error = service("iam")
+    let error = service(IAM)
         .create()
         .boot()
         .await

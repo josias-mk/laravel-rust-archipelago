@@ -90,20 +90,24 @@ writes no route.
   refuses to start and names both.
 - **On arrival too**, the package checks the message's rules before calling the function: a call
   written in another language that breaks them is refused.
-- **`#[answers(interceptors = [...])]`** adds interceptors to this answer only
+- **`callers`, required**, names the services allowed to call this function:
+  `#[answers(callers = [Service::Analytics.name()])]`. Another service, even declared and with a valid
+  signature, gets 403 ([the calls' signature](/en/reference/configuration#the-calls-signature)).
+- **`interceptors = [...]`** adds interceptors to this answer only
   ([interceptors](#interceptors)).
 
 At `iam`, the function reads the permissions given by the user's roles, with `iam`'s `Permission`,
 `Role` and `User` models (in `examples/services/iam/src/models`):
 
 ```rust
+use common::foundation::enums::Service;
 use common::iam::rpc::Grants;
 use laravel::model::Relation;
 use archipelago::rpc::answers;
 
 use crate::models::{Permission, Role, User};
 
-#[answers]
+#[answers(callers = [Service::Analytics.name()])]
 pub async fn grants(message: Grants) -> laravel::Result<Option<Vec<String>>> {
     let names = Permission::query()
         .has_where(Permission::roles, Role::users.exists_where(User::id.eq(message.user_id)))
@@ -245,9 +249,9 @@ the called service first, the callers afterwards.
 |---|---|
 | the message doesn't pass its rules | 422, before anything is sent |
 | no answer within 2 seconds | 503 |
-| several failures in a row | immediate 503 |
+| `RPC_BREAKER_FAILURE_COUNT` failures in a row, when that setting is on | immediate 503 |
 | message or version unknown to the called service | 500 |
-| different secrets | 500 |
+| wrong private key or unauthorised caller | 500 |
 | called service's address missing | the caller doesn't start |
 
 A call is never retried automatically: if the first attempt reached the called service but the answer
@@ -261,8 +265,8 @@ function, and can refuse the call. The interceptor receives the called service's
 version, the contents and the headers.
 
 A service enables an interceptor for all its calls and answers with `with_interceptors`, or for a
-single answer with `#[answers(interceptors = [...])]`, which only acts on arrival. An empty list,
-`#[answers(interceptors = [])]`, adds no interceptor to that answer; the whole service's interceptors
+single answer with `#[answers(callers = [...], interceptors = [...])]`, which only acts on arrival. An empty list,
+`#[answers(callers = [...], interceptors = [])]`, adds no interceptor to that answer; the whole service's interceptors
 stay active. The package provides one, active only when a service adds it: `PropagateContext`.
 
 The package also puts in the headers of each outgoing call a random identifier, `call-id`, signed with
@@ -299,7 +303,7 @@ analytics                                   iam
 ```
 
 Each service enables it for the whole service, the caller as well as the one that answers. Placed on a
-single answer, with `#[answers(interceptors = [...])]`, it would only run on arrival and would send
+single answer, with `#[answers(callers = [...], interceptors = [...])]`, it would only run on arrival and would send
 nothing on the way out.
 
 ```rust

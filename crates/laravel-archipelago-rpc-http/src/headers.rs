@@ -1,3 +1,4 @@
+pub(crate) const CALLER: &str = "x-rpc-caller";
 pub(crate) const TIMESTAMP: &str = "x-rpc-timestamp";
 pub(crate) const CONTEXT: &str = "x-rpc-context";
 pub(crate) const SIGNATURE: &str = "x-rpc-signature";

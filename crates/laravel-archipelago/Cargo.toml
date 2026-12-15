@@ -22,6 +22,9 @@ distributed-cache = ["laravel-rust/redis"]
 [dependencies]
 laravel-archipelago-macros.workspace = true
 laravel-rust.workspace = true
+ed25519-dalek.workspace = true
+hex.workspace = true
+rand_core.workspace = true
 futures-util.workspace = true
 inventory.workspace = true
 serde.workspace = true

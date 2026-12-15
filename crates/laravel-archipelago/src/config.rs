@@ -19,10 +19,16 @@ pub struct Archipelago {
     pub rpc_driver: String,
     #[env("RPC_TIMEOUT", seconds, default = 2)]
     pub rpc_timeout: ExactDuration,
-    #[env("RPC_BREAKER_FAILURE_COUNT", default = 5)]
+    #[env("RPC_BREAKER_FAILURE_COUNT", default = 0)]
     pub rpc_breaker_failure_count: u32,
     #[env("RPC_BREAKER_OPEN_TIME", seconds, default = 10)]
     pub rpc_breaker_open_time: ExactDuration,
+    // the Ed25519 key this service signs its calls with; only a service that sends calls needs it
+    #[env("RPC_SIGN_KEY")]
+    pub rpc_sign_key: Option<String>,
+    // how far a call's signed time may be from the receiver's clock, either way
+    #[env("RPC_TIMESTAMP_TOLERANCE", seconds, default = 30)]
+    pub rpc_timestamp_tolerance: ExactDuration,
     #[env("EVENT_STREAM_TRANSPORT_DRIVER", default = "redis")]
     pub transport_driver: String,
     #[env("EVENT_STREAM_CONSUMER_WAIT_TIME", seconds, default = 5)]
@@ -61,11 +67,40 @@ pub struct Archipelago {
     pub shadow_announce_size: u32,
     handler_crates: BTreeSet<String>,
     streams: BTreeMap<String, Stream>,
+    callers: BTreeMap<String, String>,
     #[cfg(feature = "database")]
     kept: Vec<Kept>,
 }
 
 impl Archipelago {
+    // a service allowed to call this one, with its verifying key: its RPC_SIGN_KEY's public half, as
+    // `rpc:keys` prints it
+    pub fn caller(&mut self, name: impl Into<String>, key: impl Into<String>) -> &mut Self {
+        self.callers.insert(name.into(), key.into());
+
+        self
+    }
+
+    pub(crate) fn caller_key(&self, name: &str) -> Option<&str> {
+        self.callers.get(name).map(String::as_str)
+    }
+
+    pub(crate) fn callers(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.callers.iter().map(|(name, key)| (name.as_str(), key.as_str()))
+    }
+
+    pub fn has_callers(&self) -> bool {
+        !self.callers.is_empty()
+    }
+
+    // the callers this service's #[answers] functions name but `caller` gave no key: each would get a 403
+    pub fn callers_without_key(&self) -> Vec<&'static str> {
+        crate::rpc::answers::named_callers(&self.name)
+            .into_iter()
+            .filter(|caller| !self.callers.contains_key(*caller))
+            .collect()
+    }
+
     // a copy of another service's rows this service keeps: `keep::<UserShadow>()` keeps all of it; a keeper of
     // the service's own, such as `keep::<MailableUsers>()`, redefines what it keeps
     #[cfg(feature = "database")]

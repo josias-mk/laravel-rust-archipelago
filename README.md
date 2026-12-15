@@ -31,19 +31,21 @@ let grants = rpc::send(Grants { user_id: 42 }).await?;
 ```
 
 `analytics` asks `iam` for the permissions of user 42. `Grants` is a message that both services depend on. The call is
-an HTTP request signed with a secret that the services share. `iam` writes a function marked `#[answers]` that
-returns the permissions, and the package serves the route.
+an HTTP request that `analytics` signs with its own key, `RPC_SIGN_KEY`. `iam` checks the signature with the key it
+holds for `analytics`, `RPC_ANALYTICS_VERIFY_KEY`, which can't sign. `iam` writes a function marked `#[answers]` that
+returns the permissions and names the services allowed to ask, and the package serves the route.
 
 `iam` answers `Grants` without adding an interceptor to this answer:
 
 ```rust
+use common::foundation::enums::Service;
 use common::iam::rpc::Grants;
 use laravel::model::Relation;
 use archipelago::rpc::answers;
 
 use crate::models::{Permission, Role, User};
 
-#[answers(interceptors = [])]
+#[answers(callers = [Service::Analytics.name()], interceptors = [])]
 pub async fn grants(message: Grants) -> laravel::Result<Option<Vec<String>>> {
     let names = Permission::query()
         .has_where(Permission::roles, Role::users.exists_where(User::id.eq(message.user_id)))

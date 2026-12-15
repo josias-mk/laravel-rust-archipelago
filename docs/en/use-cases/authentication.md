@@ -48,7 +48,8 @@ At `iam`, the function that answers it also remembers the answer in the gateway'
 token ends: the gateway reads it directly the next time.
 
 **2. The gateway checks the token.** It first reads the remembered answer; otherwise, it sends
-`FindUserByToken` to `iam`, signed with `RPC_SECRET`. For an owner found, it signs `X-Identity` with
+`FindUserByToken` to `iam`, signed as `gateway` with its `RPC_SIGN_KEY`; `iam` checks it with
+`RPC_GATEWAY_VERIFY_KEY`, and `FindUserByToken` accepts the gateway only. For an owner found, it signs `X-Identity` with
 `GATEWAY_SECRET`: a `{sub, exp}` content in base64url, followed by its HMAC-SHA256 signature.
 
 **3. Each service finds the user.** A Laravel Rust guard (`RequestGuard`) checks the signature of

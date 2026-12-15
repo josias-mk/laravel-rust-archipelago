@@ -1,4 +1,5 @@
 pub(crate) mod answers;
+pub mod auth;
 pub(crate) mod calls;
 pub(crate) mod drivers;
 mod interceptors;

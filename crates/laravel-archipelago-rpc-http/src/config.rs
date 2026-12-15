@@ -2,21 +2,16 @@ use std::collections::BTreeMap;
 use std::num::NonZeroU16;
 
 use laravel::config::Section;
-use laravel::time::ExactDuration;
 
-// what only the HTTP driver has; the wait for an answer and the putting aside come from the core
+// what only the HTTP driver has; the wait for an answer, the putting aside and the signature come from the core
 #[derive(Debug, Clone, Section)]
 pub struct RpcHttp {
-    #[env("RPC_SECRET", required)]
-    pub secret: String,
-    #[env("RPC_HTTP_PATH", default = "{service}/rpc/{version}/{message}")]
-    pub path: String,
+    #[env("RPC_HTTP_ROUTE_PATTERN", default = "{service}/rpc/{version}/{message}")]
+    pub route_pattern: String,
     #[env("RPC_HTTP_HOST")]
     pub host: Option<String>,
     #[env("RPC_HTTP_PORT")]
     pub port: Option<NonZeroU16>,
-    #[env("RPC_HTTP_SIGNATURE_TTL", seconds, default = 30)]
-    pub signature_ttl: ExactDuration,
     #[env("RPC_HTTP_MAX_BODY_SIZE", default = 2_097_152)]
     pub max_body_size: usize,
     hosts: BTreeMap<String, String>,
@@ -36,7 +31,7 @@ impl RpcHttp {
 
     pub fn path(&self, service: &str, version: &str, message: &str) -> String {
         let path = self
-            .path
+            .route_pattern
             .replace("{service}", service)
             .replace("{version}", version)
             .replace("{message}", message);

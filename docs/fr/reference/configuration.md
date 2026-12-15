@@ -24,8 +24,39 @@ demande à la fois par le nom de l'opération suivi de `_SIZE` (`PULL_SIZE`, `RE
 | `SERVICE_NAME` | obligatoire | nom du service |
 | `RPC_DRIVER` | `http` | pilote des appels |
 | `RPC_TIMEOUT` | 2 s | attente maximale d'une réponse |
-| `RPC_BREAKER_FAILURE_COUNT` | 5 | échecs de suite avant la mise à l'écart d'un service |
+| `RPC_BREAKER_FAILURE_COUNT` | 0, désactivé | échecs de suite avant la mise à l'écart d'un service ; 0 n'écarte jamais |
 | `RPC_BREAKER_OPEN_TIME` | 10 s | durée de la mise à l'écart |
+| `RPC_SIGN_KEY` | vide | clé avec laquelle le service signe ses appels ; un service qui envoie des appels en a besoin |
+| `RPC_TIMESTAMP_TOLERANCE` | 30 s | écart maximal, dans un sens ou dans l'autre, entre l'heure signée d'un appel et l'heure de réception |
+
+### La signature des appels
+
+Chaque service signe ses appels avec sa propre clé, `RPC_SIGN_KEY`. Le service appelé déclare, dans
+son fichier de configuration, chaque service qui peut l'appeler et sa clé de vérification.
+Cette clé de vérification ne permet pas de signer : la lire ne permet pas de se faire passer pour
+l'appelant. Chez `iam` :
+
+```rust
+use common::foundation::enums::Service;
+use laravel::config::{Config, Env};
+use archipelago::config::Archipelago;
+
+pub fn archipelago(config: &mut Config, env: &Env) {
+    config
+        .section_mut::<Archipelago>()
+        .caller(Service::Analytics.name(), env.require::<String>("RPC_ANALYTICS_VERIFY_KEY"))
+        .caller(Service::Gateway.name(), env.require::<String>("RPC_GATEWAY_VERIFY_KEY"));
+}
+```
+
+`rpc:serve` refuse de démarrer quand un appelant nommé dans un `#[answers(callers = [...])]` n'a pas
+de clé, et nomme les appelants concernés.
+
+`rpc:keys`, lancé chez `analytics`, écrit son `RPC_SIGN_KEY` dans `.env` et affiche la clé de
+vérification à donner à `iam` comme `RPC_ANALYTICS_VERIFY_KEY`. `rpc:keys --show` affiche les clés sans
+écrire de fichier. Un appel est refusé (403) quand son appelant n'est pas déclaré, quand sa signature
+ne correspond pas, ou quand son heure s'écarte de plus de `RPC_TIMESTAMP_TOLERANCE`. Une clé mal formée empêche
+le service de démarrer.
 
 ### Cache distribué (option `distributed-cache`)
 
@@ -87,8 +118,9 @@ non confirmés pour réessayer l'envoi. La réservation d'un événement ou d'un
 | `EVENT_STREAM_ARCHIVE_DISK` | vide | disque de Laravel Rust des exports ; vide, celui de `FILESYSTEM_DISK` |
 | `SHADOW_ANNOUNCE_SIZE` | 100 | lignes de la table source lues à la fois quand le propriétaire les annonce toutes : `shadows:announce`, réponse à `shadows:want` |
 
-- **`RPC_TIMEOUT`**, **`RPC_BREAKER_FAILURE_COUNT`** et **`RPC_BREAKER_OPEN_TIME`** valent pour tout
-  pilote d'appels : [quand un appel échoue](/fr/talk/calls#quand-ca-echoue) décrit la mise à l'écart.
+- **`RPC_TIMEOUT`** vaut pour tout pilote d'appels. **`RPC_BREAKER_FAILURE_COUNT`** et
+  **`RPC_BREAKER_OPEN_TIME`** ne servent qu'au pilote HTTP : [quand un appel échoue](/fr/talk/calls#quand-ca-echoue)
+  décrit la mise à l'écart.
 - **`EVENT_STREAM_CONSUMER_ON_FAILURE`** et **`EVENT_STREAM_CONSUMER_BACKOFF_TIMES`** s'appliquent aux
   handlers qui ne déclarent pas ces options. Un handler les remplace par ses options
   (`#[stream_handler(tries = 3, backoff = [10.seconds(), 1.minutes()], on_failure = defer)]`), un flux

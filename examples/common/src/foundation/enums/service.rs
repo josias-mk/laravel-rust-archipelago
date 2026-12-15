@@ -4,6 +4,8 @@ pub enum Service {
     Iam,
     Analytics,
     Notifications,
+    // the Traefik plugin, which calls iam but answers nothing
+    Gateway,
 }
 
 impl Service {
@@ -12,6 +14,7 @@ impl Service {
             Self::Iam => "iam",
             Self::Analytics => "analytics",
             Self::Notifications => "notifications",
+            Self::Gateway => "gateway",
         }
     }
 }

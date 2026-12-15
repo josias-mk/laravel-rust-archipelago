@@ -6,6 +6,7 @@ In development, run them with `laravel <command>`; in production, with the servi
 
 | Command | Effect |
 |---|---|
+| `rpc:keys [--show] [--force]` | writes a new `RPC_SIGN_KEY` to `.env` and prints its verifying key, for the services it calls; `--show` prints the keys without writing; `--force` replaces an `RPC_SIGN_KEY` already set |
 | `stream:consume` | handles received events |
 | `stream:publish` | with `outbox`: resumes the sends left by a stopped process and carries on until the command stops |
 | `stream:skip` | sets aside a blocking event |

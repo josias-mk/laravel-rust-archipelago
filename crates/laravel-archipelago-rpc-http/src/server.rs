@@ -84,6 +84,20 @@ pub async fn rpc_serve(app: &Application, console: &mut Console) -> laravel::Res
     let port = rpc
         .port
         .ok_or_else(|| laravel::Error::msg("rpc:serve requires RPC_HTTP_PORT"))?;
+    let without_key = config.section::<Archipelago>().callers_without_key();
+    if !without_key.is_empty() {
+        return Err(laravel::Error::msg(format!(
+            "rpc:serve requires a key for each caller its #[answers] name, declared with `Archipelago::caller`: \
+             none for {}",
+            without_key.join(", ")
+        )));
+    }
+    // without a caller, every call would be refused
+    if !config.section::<Archipelago>().has_callers() {
+        return Err(laravel::Error::msg(
+            "rpc:serve requires at least one caller, declared with `Archipelago::caller`",
+        ));
+    }
     let host = rpc.host.clone().unwrap_or_else(|| config.server.host.clone());
     let listener = tokio::net::TcpListener::bind((host.as_str(), port.get())).await?;
     console.info(format!("RPC server running at `http://{}`. Press Ctrl+C to stop.", listener.local_addr()?));
@@ -110,6 +124,9 @@ mod tests {
     use laravel::testing::MakesHttpRequests;
     use laravel::time::ToSpan;
     use laravel::validation::Validate;
+    use std::sync::LazyLock;
+
+    use archipelago::rpc::auth::{Signature, Signed, generate};
     use archipelago::rpc::{self, Message, PropagateContext, answers};
     use archipelago::testing;
     use archipelago::{ArchipelagoServiceProvider, WithInterceptors};
@@ -118,6 +135,12 @@ mod tests {
 
     use super::*;
     use crate::RpcHttpServiceProvider;
+
+    const ROUTE: &str = "/internal/iam/1/grants";
+    const ANALYTICS: &str = "analytics";
+
+    // analytics' signing and verifying keys, drawn once for the tests of this module
+    static KEYS: LazyLock<(String, String)> = LazyLock::new(generate);
 
     struct Permissions(Vec<String>);
 
@@ -134,7 +157,7 @@ mod tests {
     }
 
     // An answer uses the application's services, database, cache and configuration, and calls another service.
-    #[answers]
+    #[answers(callers = [ANALYTICS])]
     async fn grants(message: Grants) -> laravel::Result<Option<Vec<String>>> {
         // Bob's grants take five seconds: long enough for the server to stop meanwhile
         if message.user_id == 7 {
@@ -158,7 +181,6 @@ mod tests {
                 ("SERVICE_NAME", "iam"),
                 ("DB_CONNECTION", "sqlite"),
                 ("DATABASE_URL", "sqlite::memory:"),
-                ("RPC_SECRET", "test-secret"),
                 ("EVENT_STREAM_PUBLISHER_DRIVER", "direct"),
                 ("EVENT_STREAM_TRANSPORT_DRIVER", "memory"),
             ])
@@ -173,7 +195,8 @@ mod tests {
             })
             .with_config(|config: &mut Config, _: &Env| {
                 config.section_mut::<Archipelago>().discover(env!("CARGO_CRATE_NAME"));
-                config.section_mut::<RpcHttp>().path = "internal/{service}/{version}/{message}".to_owned();
+                config.section_mut::<RpcHttp>().route_pattern = "internal/{service}/{version}/{message}".to_owned();
+                config.section_mut::<Archipelago>().caller(ANALYTICS, KEYS.1.clone());
             })
             .with_services(|services| {
                 services.instance(Permissions(vec!["analytics.signups.read".to_owned()]));
@@ -185,6 +208,19 @@ mod tests {
                 });
             })
             .create()
+    }
+
+    // a call to Grants as analytics signs it
+    fn signed_by_analytics(rpc: &str, body: &str, context: &str) -> laravel::Result<client::PendingRequest> {
+        let signed = Signed { route: ROUTE, body, context };
+        let signature = Signature::by(&KEYS.0, ANALYTICS, laravel::now().timestamp().as_second(), &signed)?;
+
+        Ok(client::post(format!("{rpc}{ROUTE}"))
+            .header(crate::headers::CALLER, signature.caller)
+            .header(crate::headers::TIMESTAMP, signature.timestamp)
+            .header(crate::headers::CONTEXT, context)
+            .header(crate::headers::SIGNATURE, signature.value)
+            .body(body.to_owned(), "application/json"))
     }
 
     #[tokio::test]
@@ -213,14 +249,8 @@ mod tests {
             assert_eq!(too_large.status().as_u16(), 413);
 
             let context = r#"{"call-id":"a","context.tenant":"{\"id\":7,\"name\":\"acme\"}"}"#;
-            let timestamp = laravel::now().timestamp().as_second().to_string();
-            let signature = crate::signature::sign("test-secret", &timestamp, "/internal/iam/1/grants", &body, context)?;
-            let response = client::post(format!("{rpc}/internal/iam/1/grants"))
+            let response = signed_by_analytics(&rpc, &body, context)?
                 .header("x-request-id", "gateway-42")
-                .header(crate::headers::TIMESTAMP, timestamp)
-                .header(crate::headers::CONTEXT, context)
-                .header(crate::headers::SIGNATURE, signature)
-                .body(body.clone(), "application/json")
                 .await?;
             assert_eq!(response.status().as_u16(), 200);
             assert_eq!(response.header("x-request-id"), Some("gateway-42"));
@@ -245,13 +275,7 @@ mod tests {
         app.scope(async || -> laravel::Result<()> {
             let body = json!({ "payload": { "user_id": 7 } }).to_string();
             let context = r#"{"call-id":"b"}"#;
-            let timestamp = laravel::now().timestamp().as_second().to_string();
-            let signature = crate::signature::sign("test-secret", &timestamp, "/internal/iam/1/grants", &body, context)?;
-            let bob = client::post(format!("{rpc}/internal/iam/1/grants"))
-                .header(crate::headers::TIMESTAMP, timestamp)
-                .header(crate::headers::CONTEXT, context)
-                .header(crate::headers::SIGNATURE, signature)
-                .body(body, "application/json");
+            let bob = signed_by_analytics(&rpc, &body, context)?.into_future();
             let cutting = async {
                 tokio::time::sleep(std::time::Duration::from_millis(300)).await;
                 let _ = cut.send(true);

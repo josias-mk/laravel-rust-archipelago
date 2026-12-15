@@ -4,9 +4,10 @@ http:
     auth:
       plugin:
         auth:
-          # iam's RPC: the message FindUserByToken, signed with the secret every service shares
+          # iam's RPC: the gateway signs FindUserByToken under its own name, with its own key
           rpc: {{ env "IAM_HOST" | default "http://127.0.0.1:9001" | quote }}
-          rpcSecret: {{ env "RPC_SECRET" | quote }}
+          rpcCaller: {{ env "SERVICE_NAME" | quote }}
+          rpcSignKey: {{ env "RPC_SIGN_KEY" | quote }}
           gatewaySecret: {{ env "GATEWAY_SECRET" | quote }}
           # gateway-cache, where iam writes who owns a token
           redis: gateway-cache:6379

@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use common::foundation::enums::Service;
 use common::iam::IamCacheKey;
 use common::iam::rpc::FindUserByToken;
 use archipelago::rpc::answers;
@@ -8,7 +9,7 @@ use laravel::cache;
 use crate::actions::issue_token::token_hash;
 use crate::models::AccessToken;
 
-#[answers]
+#[answers(callers = [Service::Gateway.name()])]
 pub async fn find_user_by_token(message: FindUserByToken) -> laravel::Result<Option<i64>> {
     let hash = token_hash(&message.token);
     let token = AccessToken::query()

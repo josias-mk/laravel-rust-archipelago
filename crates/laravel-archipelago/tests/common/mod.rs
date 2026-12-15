@@ -7,9 +7,14 @@ use archipelago::ArchipelagoServiceProvider;
 use archipelago::rpc::Message;
 use serde::{Deserialize, Serialize};
 
+// the services of the tests, by their SERVICE_NAME
+pub const IAM: &str = "iam";
+pub const ANALYTICS: &str = "analytics";
+pub const GATEWAY: &str = "gateway";
+
 // the permissions a user holds through their roles
 #[derive(Debug, Message, Serialize, Deserialize, Validate)]
-#[rpc(service = "iam", answer = Vec<String>)]
+#[rpc(service = IAM, answer = Vec<String>)]
 pub struct Grants {
     #[validate(min_value(1))]
     pub user_id: i64,
@@ -17,7 +22,7 @@ pub struct Grants {
 
 // the permissions a user holds in one service
 #[derive(Debug, Message, Serialize, Deserialize, Validate)]
-#[rpc(service = "iam", name = "grants", version = 2, answer = Vec<String>)]
+#[rpc(service = IAM, name = "grants", version = 2, answer = Vec<String>)]
 pub struct GrantsV2 {
     #[validate(min_value(1))]
     pub user_id: i64,

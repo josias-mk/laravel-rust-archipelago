@@ -105,7 +105,7 @@ appelant                    transport choisi                 iam
     │                              │                           │
     │  rpc::send(Grants) ─────────►│                           │
     │                              │  demande pour iam ───────►│
-    │                              │                           │  rpc::answer(call) lance
+    │                              │                           │  rpc::answer(call, caller) lance
     │                              │                           │  la fonction de réponse
     │                              │◄────────── réponse JSON ──┤
     │◄────────── permissions ──────┤                           │
@@ -118,7 +118,7 @@ Dans l'exemple NATS ci-dessous, `invoke` envoie la demande sur le sujet `iam.rpc
 est le nom auquel NATS adresse les messages.
 
 Chez `iam`, votre bibliothèque doit fournir le code qui écoute les demandes, authentifie l'appelant
-et retrouve le `Call` transmis. La fonction du cœur `rpc::answer(call)` choisit alors la fonction
+et retrouve le `Call` transmis. La fonction du cœur `rpc::answer(call, caller)` choisit alors la fonction
 annotée `#[answers]`, chargée de répondre au message. Votre code de réception renvoie le résultat à
 `invoke`, qui rend la réponse JSON à l'appelant. Dans l'exemple NATS, la commande `nats:listen`
 assure cette réception ; sélectionner NATS chez l'appelant ne lance pas cette commande chez `iam`.
@@ -559,9 +559,19 @@ pub struct RpcNats {
 ```rust
 // laravel-archipelago-rpc-nats/src/transport.rs
 use futures::StreamExt;
+use archipelago::rpc::auth::{Signature, Signed};
 use archipelago::rpc::{self, Call, RpcTransport};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+// A call on the wire: the call as JSON, with its headers, and its signature, which covers the subject too.
+#[derive(Serialize, Deserialize)]
+struct Request {
+    caller: String,
+    timestamp: String,
+    signature: String,
+    call: String,
+}
 
 // Wire reply: iam's answer or an error.
 #[derive(Serialize, Deserialize)]
@@ -586,15 +596,28 @@ fn subject(service: &str, version: u32, message: &str) -> String {
     format!("{service}.rpc.{version}.{message}")
 }
 
+// what a call's signature covers on NATS: its subject and the call, whose JSON carries the headers
+fn signed<'a>(subject: &'a str, call: &'a str) -> Signed<'a> {
+    Signed {
+        route: subject,
+        body: call,
+        context: "",
+    }
+}
+
 impl RpcTransport for NatsTransport {
     async fn invoke(&self, call: &Call) -> laravel::Result<Option<Value>> {
-        let response = self
-            .client
-            .request(
-                subject(&call.service, call.version, &call.message),
-                serde_json::to_vec(call)?.into(),
-            )
-            .await?;
+        let subject = subject(&call.service, call.version, &call.message);
+        let json = serde_json::to_string(call)?;
+        // signed by this service with its RPC_SIGN_KEY
+        let signature = Signature::of(&signed(&subject, &json))?;
+        let request = Request {
+            caller: signature.caller,
+            timestamp: signature.timestamp,
+            signature: signature.value,
+            call: json,
+        };
+        let response = self.client.request(subject, serde_json::to_vec(&request)?.into()).await?;
 
         match serde_json::from_slice(&response.payload)? {
             Reply::Answer(answer) => Ok(answer),
@@ -617,11 +640,8 @@ pub async fn listen(url: &str, service: &str) -> laravel::Result<()> {
         };
 
         // Reply with an error without stopping the listener.
-        let answer = match serde_json::from_slice::<Call>(&request.payload) {
-            Ok(call) => match rpc::answer(call).await {
-                Ok(answer) => Reply::Answer(answer),
-                Err(error) => Reply::Failure(error.to_string()),
-            },
+        let answer = match answer(&request.subject, &request.payload).await {
+            Ok(answer) => Reply::Answer(answer),
             Err(error) => Reply::Failure(error.to_string()),
         };
 
@@ -629,6 +649,20 @@ pub async fn listen(url: &str, service: &str) -> laravel::Result<()> {
     }
 
     Ok(())
+}
+
+// the answer, once the caller's signature checks out for the subject the call came on
+async fn answer(subject: &str, payload: &[u8]) -> laravel::Result<Option<Value>> {
+    let request: Request = serde_json::from_slice(payload).map_err(|error| laravel::abort_with(400, error.to_string()))?;
+    let signature = Signature {
+        caller: request.caller,
+        timestamp: request.timestamp,
+        value: request.signature,
+    };
+    let caller = signature.verify(&signed(subject, &request.call))?;
+    let call: Call = serde_json::from_str(&request.call).map_err(|error| laravel::abort_with(400, error.to_string()))?;
+
+    rpc::answer(call, caller).await
 }
 ```
 
@@ -894,13 +928,17 @@ use archipelago::ArchipelagoServiceProvider;
 use archipelago_rpc_nats::RpcNatsServiceProvider;
 use archipelago_stream_transport_nats::NatsStreamServiceProvider;
 
+use crate::config::archipelago::archipelago;
+
 pub fn configure() -> ApplicationBuilder {
-    Application::configure().with_providers(|providers| {
-        providers.add(ArchipelagoServiceProvider);
-        providers.add(NatsStreamServiceProvider);
-        providers.add(RpcNatsServiceProvider);
-        providers.add(FoundationServiceProvider);
-    })
+    Application::configure()
+        .with_config(archipelago)
+        .with_providers(|providers| {
+            providers.add(ArchipelagoServiceProvider);
+            providers.add(NatsStreamServiceProvider);
+            providers.add(RpcNatsServiceProvider);
+            providers.add(FoundationServiceProvider);
+        })
 }
 ```
 
@@ -911,6 +949,10 @@ RPC_DRIVER=nats
 EVENT_STREAM_TRANSPORT_NATS_URL=nats://nats.svc:4222
 RPC_NATS_URL=nats://nats.svc:4222
 ```
+
+La signature ne dépend pas du transport : `analytics` signe toujours avec son `RPC_SIGN_KEY`, et `iam`
+garde dans son fichier de configuration sa clé de vérification, `RPC_ANALYTICS_VERIFY_KEY`, et la liste
+de `#[answers(callers = [...])]`. Passer de HTTP à NATS ne change ni les clés ni les appelants permis.
 
 Comment ces deux pilotes tiennent chaque garantie :
 
@@ -925,5 +967,6 @@ Comment ces deux pilotes tiennent chaque garantie :
 - **Ce que le paquet ajoute arrive sans changement.** L'événement et l'appel voyagent entiers, en
   JSON.
 
-Avec NATS, la signature des appels n'a plus cours : c'est le serveur NATS qui authentifie chaque
-service, par ses identifiants, et qui limite qui peut écrire sur `iam.rpc.>`.
+Avec NATS, les appels gardent la signature Ed25519 par service : une connexion au serveur NATS ne
+prouve pas à `iam` quel appelant a émis la demande. Les contrôles d'accès aux sujets de NATS
+restent distincts des autorisations de `#[answers]`.

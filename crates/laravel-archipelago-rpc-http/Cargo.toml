@@ -16,20 +16,16 @@ name = "archipelago_rpc_http"
 [dependencies]
 laravel-archipelago.workspace = true
 laravel-rust.workspace = true
-hex.workspace = true
-hmac.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sha2.workspace = true
 tokio = { workspace = true, features = ["net"] }
 tracing = "0.1"
 
 [dev-dependencies]
 laravel-rust = { workspace = true, features = ["database-sqlite"] }
+ed25519-dalek.workspace = true
 hex.workspace = true
-hmac.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sha2.workspace = true
 tokio.workspace = true
 uuid.workspace = true

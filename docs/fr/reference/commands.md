@@ -6,6 +6,7 @@ En développement, lancez-les avec `laravel <commande>` ; en production, avec le
 
 | Commande | Effet |
 |---|---|
+| `rpc:keys [--show] [--force]` | écrit dans `.env` un nouveau `RPC_SIGN_KEY` et affiche sa clé de vérification, à donner aux services appelés ; `--show` affiche les clés sans écrire ; `--force` remplace un `RPC_SIGN_KEY` déjà réglé |
 | `stream:consume` | traite les événements reçus |
 | `stream:publish` | avec `outbox` : reprend les envois laissés par un processus arrêté et continue jusqu'à l'arrêt de la commande |
 | `stream:skip` | écarte un événement qui bloque |

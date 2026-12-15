@@ -5,7 +5,7 @@ use std::time::Duration;
 use laravel::time::ZonedDateTime;
 
 // Puts a service aside after `failures` failed calls in a row: calls to it fail at once for
-// `open`, then one call is let through to try it again...
+// `open`, then one call is let through to try it again; 0 failures never puts a service aside
 pub(crate) struct Breaker {
     failures: u32,
     open: Duration,
@@ -22,13 +22,16 @@ struct State {
 impl Breaker {
     pub(crate) fn new(failures: u32, open: Duration) -> Self {
         Self {
-            failures: failures.max(1),
+            failures,
             open,
             services: Mutex::new(HashMap::new()),
         }
     }
 
     pub(crate) fn is_open(&self, service: &str) -> bool {
+        if self.failures == 0 {
+            return false;
+        }
         let mut services = self.services.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(state) = services.get_mut(service) else {
             return false;
@@ -50,6 +53,9 @@ impl Breaker {
     }
 
     pub(crate) fn failed(&self, service: &str) {
+        if self.failures == 0 {
+            return;
+        }
         let mut services = self.services.lock().unwrap_or_else(PoisonError::into_inner);
         let state = services.entry(service.to_owned()).or_default();
         state.failures += 1;

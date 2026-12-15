@@ -12,22 +12,18 @@ laravel-archipelago-rpc-http = "0.5"
 
 | Variable | Défaut | Rôle |
 |---|---|---|
-| `RPC_SECRET` | obligatoire | signe chaque appel |
-| `RPC_HTTP_PATH` | `{service}/rpc/{version}/{message}` | adresse d'un message |
+| `RPC_HTTP_ROUTE_PATTERN` | `{service}/rpc/{version}/{message}` | modèle du chemin d'un message, ajouté à l'adresse du service appelé |
 | `RPC_HTTP_HOST` | la valeur de `SERVER_HOST` | adresse sur laquelle `rpc:serve` écoute |
 | `RPC_HTTP_PORT` | vide | port obligatoire pour démarrer la réception avec `rpc:serve` |
-| `RPC_HTTP_SIGNATURE_TTL` | 30 s | écart maximal accepté entre l'horodatage signé et l'heure de réception |
 | `RPC_HTTP_MAX_BODY_SIZE` | 2 Mo | taille maximale du corps d'un appel ; au-delà, réponse 413 |
 
-`RPC_SECRET` et `RPC_HTTP_PATH` doivent être identiques dans tous les services et dans la passerelle.
-Le secret sert à calculer la signature ; le destinataire refait ce calcul sur l'horodatage, le chemin,
-le contenu et le contexte reçus. `RPC_HTTP_SIGNATURE_TTL` accepte le même écart dans les deux sens,
-pour des horloges légèrement décalées : avec le défaut de 30 s, une date antérieure ou postérieure
-de plus de 30 s est refusée.
+`RPC_HTTP_ROUTE_PATTERN` doit être le même chez l'appelant et chez le destinataire. `rpc:serve`
+refuse de démarrer sans appelant déclaré par `Archipelago::caller` : il refuserait tous les appels.
 
-L'attente d'une réponse et la mise à l'écart d'un service en panne se règlent pour tout pilote, dans
-[la configuration](/fr/reference/configuration) (`RPC_TIMEOUT`, `RPC_BREAKER_FAILURE_COUNT`,
-`RPC_BREAKER_OPEN_TIME`).
+La signature des appels et l'attente d'une réponse valent pour tout pilote ; la mise à l'écart d'un
+service en panne, désactivée par défaut, n'existe que dans ce pilote. Toutes se règlent dans
+[la configuration](/fr/reference/configuration#la-signature-des-appels)
+(`RPC_SIGN_KEY`, `RPC_TIMESTAMP_TOLERANCE`, `RPC_TIMEOUT`, `RPC_BREAKER_FAILURE_COUNT`, `RPC_BREAKER_OPEN_TIME`).
 
 ## Serveur des appels internes
 
@@ -84,7 +80,7 @@ de l'appelant : l'appel rejoint la trace de la demande d'origine. Le paquet n'a 
 activer pour cela.
 
 Les appelants configurent l'adresse d'`iam` avec le port de `rpc:serve`, pas le port du serveur web.
-Le réglage `RPC_HTTP_PATH` choisit le chemin des messages reçus par le serveur d'appels.
+Le réglage `RPC_HTTP_ROUTE_PATTERN` choisit le chemin des messages reçus par le serveur d'appels.
 
 ## L'adresse d'un message
 
@@ -99,16 +95,21 @@ Le réglage `RPC_HTTP_PATH` choisit le chemin des messages reçus par le serveur
 ```
 POST {host}/iam/rpc/1/grants
 Content-Type: application/json
+X-Rpc-Caller:    analytics                identité annoncée par l'appelant
 X-Rpc-Timestamp: 1794050000            secondes depuis 1970
 X-Rpc-Context:   {"call-id":"<un UUID neuf>","context.locale":"\"fr\""}
                                        les en-têtes de l'appel ; context.* avec PropagateContext
-X-Rpc-Signature: hex(hmac_sha256(secret,
-                     timestamp + "\n" + path + "\n" + body + "\n" + context))
+X-Rpc-Signature: <128 caractères hexadécimaux>
 
 {"payload": {"user_id": 42}}
 ```
 
-`path` commence par `/`. Le contenu et le contexte sont signés exactement comme ils sont envoyés.
+`path` commence par `/`. La signature Ed25519 couvre `archipelago-rpc-v1`, puis, dans cet ordre,
+le nom de l'appelant, l'horodatage, le chemin, le contenu et le contexte. Chaque champ est précédé
+de sa longueur en octets, codée sur huit octets en ordre réseau ; la longueur est suivie des octets
+UTF-8 du champ. La signature, faite avec le `RPC_SIGN_KEY` de l'appelant, est encodée en
+hexadécimal. Le destinataire prend la clé déclarée pour `X-Rpc-Caller` par `Archipelago::caller` et
+vérifie la signature **avant** de considérer le nom comme celui de l'appelant.
 Le client HTTP de Laravel Rust ajoute en plus l'en-tête HTTP `traceparent` à chaque requête
 sortante ; il ne fait pas partie de `X-Rpc-Context`. Chaque valeur `context.*` est un texte JSON :
 un client écrit dans un autre langage l'encode en JSON pour l'envoyer et la décode pour la lire
@@ -120,7 +121,7 @@ un client écrit dans un autre langage l'encode en JSON pour l'envoyer et la dé
 | 404 avec `x-rpc-answer` | rien à répondre |
 | 200 ou 404 sans `x-rpc-answer` | réponse d'un autre serveur (serveur web, proxy, mauvais port) : erreur qui nomme l'adresse appelée |
 | 400 | message ou version inconnus |
-| 403 | signature absente, périmée ou fausse |
+| 403 | signature absente, périmée ou fausse ; appelant inconnu ou non autorisé pour le message |
 | 422 | message refusé par ses règles |
 
 Le destinataire ajoute l'en-tête `x-rpc-answer: 1` à chaque réponse 200 ou 404 qu'il produit. Un
@@ -140,11 +141,12 @@ package rpc
 
 import (
 	"bytes"
-	"crypto/hmac"
+	"crypto/ed25519"
 	"crypto/rand"
-	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -152,11 +154,25 @@ import (
 	"time"
 )
 
-// Client sends calls to Host and signs them with Secret.
+// domain starts every signed message, so that a signature can't be taken for a signature of anything else.
+const domain = "archipelago-rpc-v1"
+
+// Client calls the messages of the services behind Host, under the name Caller, signing them with its key.
 type Client struct {
 	Host   string
-	Secret string
+	Caller string
 	HTTP   *http.Client
+	key    ed25519.PrivateKey
+}
+
+// NewClient reads signKey, RPC_SIGN_KEY in hex, once: a wrong key stops the gateway from starting.
+func NewClient(host, caller, signKey string, client *http.Client) (Client, error) {
+	seed, err := hex.DecodeString(signKey)
+	if err != nil || len(seed) != ed25519.SeedSize {
+		return Client{}, errors.New("rpc: the sign key must be 32 bytes in hex")
+	}
+
+	return Client{Host: host, Caller: caller, HTTP: client, key: ed25519.NewKeyFromSeed(seed)}, nil
 }
 
 // Call returns the answer, or false for 404, refused or unreachable calls.
@@ -180,8 +196,7 @@ func (c Client) Call(service string, version int, message string, payload any, n
 		return nil, false
 	}
 
-	mac := hmac.New(sha256.New, []byte(c.Secret))
-	mac.Write([]byte(strings.Join([]string{timestamp, path, string(body), string(context)}, "\n")))
+	signature := ed25519.Sign(c.key, Signed(c.Caller, timestamp, path, body, context))
 
 	request, err := http.NewRequest(http.MethodPost, strings.TrimRight(c.Host, "/")+path, bytes.NewReader(body))
 	if err != nil {
@@ -189,9 +204,10 @@ func (c Client) Call(service string, version int, message string, payload any, n
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json")
+	request.Header.Set("X-Rpc-Caller", c.Caller)
 	request.Header.Set("X-Rpc-Timestamp", timestamp)
 	request.Header.Set("X-Rpc-Context", string(context))
-	request.Header.Set("X-Rpc-Signature", hex.EncodeToString(mac.Sum(nil)))
+	request.Header.Set("X-Rpc-Signature", hex.EncodeToString(signature))
 
 	response, err := c.HTTP.Do(request)
 	if err != nil {
@@ -209,6 +225,18 @@ func (c Client) Call(service string, version int, message string, payload any, n
 	}
 
 	return answer, true
+}
+
+// Signed is what the signature covers: the domain, then each field after its length on eight bytes, so that no
+// field can borrow bytes from the next one.
+func Signed(caller, timestamp, path string, body, context []byte) []byte {
+	signed := []byte(domain)
+	for _, field := range [][]byte{[]byte(caller), []byte(timestamp), []byte(path), body, context} {
+		signed = binary.BigEndian.AppendUint64(signed, uint64(len(field)))
+		signed = append(signed, field...)
+	}
+
+	return signed
 }
 
 // newCallID creates a version 4 UUID.

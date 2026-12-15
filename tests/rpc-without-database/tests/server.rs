@@ -2,7 +2,7 @@ use std::net::{TcpListener, TcpStream};
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
-use app::FindUserByToken;
+use app::{FindUserByToken, GATEWAY, GATEWAY_SIGN_KEY, GATEWAY_VERIFY_KEY};
 use laravel::Application;
 use laravel::cache;
 use laravel::config::{Config, Env};
@@ -10,8 +10,6 @@ use laravel::http::client;
 use laravel::time::ToSpan;
 use archipelago::rpc::{self, Unavailable};
 use archipelago_rpc_http::config::RpcHttp;
-
-const SECRET: &str = "a-secret-for-tests";
 
 struct Server {
     child: Child,
@@ -30,7 +28,7 @@ fn command() -> Command {
     command.envs([
         ("SERVICE_NAME", "iam"),
         ("SERVER_HOST", "127.0.0.1"),
-        ("RPC_SECRET", SECRET),
+        ("RPC_GATEWAY_VERIFY_KEY", GATEWAY_VERIFY_KEY),
         ("EVENT_STREAM_PUBLISHER_DRIVER", "direct"),
         ("EVENT_STREAM_TRANSPORT_DRIVER", "memory"),
         ("APP_ENV", "production"),
@@ -39,7 +37,7 @@ fn command() -> Command {
     ]);
     command.env_remove("RPC_HTTP_HOST");
     command.env_remove("RPC_HTTP_PORT");
-    command.env_remove("RPC_HTTP_PATH");
+    command.env_remove("RPC_HTTP_ROUTE_PATTERN");
     command
 }
 
@@ -81,14 +79,14 @@ fn caller(address: &str, path: &str) -> Application {
     app::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_envs([
-            ("SERVICE_NAME", "gateway"),
-            ("RPC_SECRET", SECRET),
+            ("SERVICE_NAME", GATEWAY),
+            ("RPC_SIGN_KEY", GATEWAY_SIGN_KEY),
             ("EVENT_STREAM_PUBLISHER_DRIVER", "direct"),
             ("EVENT_STREAM_TRANSPORT_DRIVER", "memory"),
         ])
         .with_config(move |config: &mut Config, _env: &Env| {
             let http = config.section_mut::<RpcHttp>();
-            http.path = path;
+            http.route_pattern = path;
             http.service("iam", address);
         })
         .create()
@@ -118,7 +116,7 @@ async fn only_the_rpc_process_accepts_signed_calls() -> laravel::Result<()> {
     let mut api = command();
     api.env("SERVER_PORT", api_port.to_string())
         .env("RPC_HTTP_PORT", rpc_port.to_string())
-        .env("RPC_HTTP_PATH", path);
+        .env("RPC_HTTP_ROUTE_PATTERN", path);
     let api = start(api, api_port);
     let mut rpc = command();
     rpc.arg("rpc:serve")
@@ -126,7 +124,7 @@ async fn only_the_rpc_process_accepts_signed_calls() -> laravel::Result<()> {
         .env("RPC_HTTP_HOST", "127.0.0.1")
         .env("SERVER_PORT", api_port.to_string())
         .env("RPC_HTTP_PORT", rpc_port.to_string())
-        .env("RPC_HTTP_PATH", path);
+        .env("RPC_HTTP_ROUTE_PATTERN", path);
     let rpc = start(rpc, rpc_port);
 
     caller(&rpc.address, path)
@@ -187,4 +185,32 @@ fn the_separate_server_requires_a_configured_nonzero_port() {
     let (succeeded, message) = output(command().arg("rpc:serve").env("RPC_HTTP_PORT", "0"));
     assert!(!succeeded);
     assert!(message.contains("RPC_HTTP_PORT"), "{message}");
+}
+
+#[test]
+fn the_separate_server_refuses_to_start_without_the_gateway_s_key() {
+    let mut rpc = command();
+    rpc.arg("rpc:serve")
+        .env("RPC_HTTP_PORT", port().to_string())
+        .env_remove("RPC_GATEWAY_VERIFY_KEY");
+
+    let (succeeded, message) = output(&mut rpc);
+
+    assert!(!succeeded);
+    assert!(message.contains(&format!("none for {GATEWAY}")), "{message}");
+}
+
+#[tokio::test]
+async fn the_web_server_starts_without_the_callers_keys() -> laravel::Result<()> {
+    let port = port();
+    let mut process = command();
+    process.env("SERVER_PORT", port.to_string()).env_remove("RPC_GATEWAY_VERIFY_KEY");
+    let server = start(process, port);
+
+    caller(&server.address, "{service}/rpc/{version}/{message}")
+        .scope(async || -> laravel::Result<()> {
+            assert_eq!(status(client::get(format!("{}/up", server.address))).await?, 200);
+            Ok(())
+        })
+        .await
 }

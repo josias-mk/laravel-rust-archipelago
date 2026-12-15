@@ -90,20 +90,24 @@ aucune route.
   service refuse de démarrer et nomme les deux.
 - **À l'arrivée aussi**, le paquet vérifie les règles du message avant d'appeler la fonction : un appel
   écrit dans un autre langage qui les enfreint est refusé.
-- **`#[answers(interceptors = [...])]`** ajoute des intercepteurs à cette seule réponse
+- **`callers`, obligatoire**, nomme les services qui peuvent appeler cette fonction :
+  `#[answers(callers = [Service::Analytics.name()])]`. Un autre service, même déclaré et à la
+  signature valide, reçoit 403 ([la signature des appels](/fr/reference/configuration#la-signature-des-appels)).
+- **`interceptors = [...]`** ajoute des intercepteurs à cette seule réponse
   ([les intercepteurs](#les-intercepteurs)).
 
 Chez `iam`, la fonction lit les permissions données par les rôles de l'utilisateur, avec les modèles
 `Permission`, `Role` et `User` d'`iam` (dans `examples/services/iam/src/models`) :
 
 ```rust
+use common::foundation::enums::Service;
 use common::iam::rpc::Grants;
 use laravel::model::Relation;
 use archipelago::rpc::answers;
 
 use crate::models::{Permission, Role, User};
 
-#[answers]
+#[answers(callers = [Service::Analytics.name()])]
 pub async fn grants(message: Grants) -> laravel::Result<Option<Vec<String>>> {
     let names = Permission::query()
         .has_where(Permission::roles, Role::users.exists_where(User::id.eq(message.user_id)))
@@ -247,9 +251,9 @@ première. Déployez le service appelé d'abord, les appelants ensuite.
 |---|---|
 | le message ne passe pas ses règles | 422, avant tout envoi |
 | pas de réponse en 2 secondes | 503 |
-| plusieurs échecs d'affilée | 503 immédiat |
+| `RPC_BREAKER_FAILURE_COUNT` échecs d'affilée, si ce réglage est activé | 503 immédiat |
 | message ou version inconnus du service appelé | 500 |
-| secrets différents | 500 |
+| clé privée incorrecte ou appelant non autorisé | 500 |
 | adresse du service appelé absente | l'appelant ne démarre pas |
 
 Un appel n'est jamais relancé automatiquement : si la première tentative a abouti chez le service
@@ -263,8 +267,8 @@ fonction `#[answers]`, et peut refuser l'appel. L'intercepteur reçoit le nom du
 message, la version, le contenu et les en-têtes.
 
 Un service active un intercepteur pour tous ses appels et toutes ses réponses par `with_interceptors`,
-ou pour une seule réponse par `#[answers(interceptors = [...])]`, qui ne joue qu'à l'arrivée. Une liste
-vide, `#[answers(interceptors = [])]`, n'ajoute aucun intercepteur à cette réponse ; les intercepteurs
+ou pour une seule réponse par `#[answers(callers = [...], interceptors = [...])]`, qui ne joue qu'à l'arrivée. Une liste
+vide, `#[answers(callers = [...], interceptors = [])]`, n'ajoute aucun intercepteur à cette réponse ; les intercepteurs
 de tout le service restent actifs. Le paquet en fournit un, actif seulement quand un service l'ajoute :
 `PropagateContext`.
 
@@ -304,7 +308,7 @@ analytics                                   iam
 ```
 
 Chaque service l'active pour tout le service, celui qui appelle comme celui qui répond. Placé sur une
-seule réponse, avec `#[answers(interceptors = [...])]`, il ne s'exécuterait qu'à l'arrivée et ne
+seule réponse, avec `#[answers(callers = [...], interceptors = [...])]`, il ne s'exécuterait qu'à l'arrivée et ne
 transmettrait rien au départ.
 
 ```rust

@@ -1,8 +1,8 @@
 use std::future::IntoFuture;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, LazyLock};
 
-use hmac::{Hmac, Mac};
+use ed25519_dalek::{Signer, SigningKey};
 use laravel::Application;
 use laravel::config::{Config, Env};
 use laravel::foundation::ApplicationBuilder;
@@ -10,27 +10,34 @@ use laravel::http::client;
 use laravel::testing::MakesConsoleRequests;
 use laravel::time::ToSpan;
 use laravel::validation::Validate;
+use archipelago::config::Archipelago;
+use archipelago::rpc::auth::generate;
 use archipelago::rpc::{self, Message, Unavailable, answers};
 use archipelago::ArchipelagoServiceProvider;
 use archipelago_rpc_http::RpcHttpServiceProvider;
 use archipelago_rpc_http::config::RpcHttp;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sha2::Sha256;
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 
-const SECRET: &str = "a-secret-every-service-shares";
+const IAM: &str = "iam";
+const ANALYTICS: &str = "analytics";
+const GATEWAY: &str = "gateway";
+
+// each caller's signing and verifying keys, drawn once for the whole test binary; iam knows both callers
+static ANALYTICS_KEYS: LazyLock<(String, String)> = LazyLock::new(generate);
+static GATEWAY_KEYS: LazyLock<(String, String)> = LazyLock::new(generate);
 
 #[derive(Debug, Message, Serialize, Deserialize, Validate)]
-#[rpc(service = "iam", answer = Vec<String>)]
+#[rpc(service = IAM, answer = Vec<String>)]
 struct Grants {
     #[validate(min_value(1))]
     user_id: i64,
 }
 
-// iam: Ada (42) is an analyst, Bob (7) has no role, nobody else exists
-#[answers]
+// iam: Ada (42) is an analyst, Bob (7) has no role, nobody else exists; only analytics may ask
+#[answers(callers = [ANALYTICS])]
 async fn grants(message: Grants) -> laravel::Result<Option<Vec<String>>> {
     Ok(match message.user_id {
         42 => Some(vec!["analytics.signups.read".to_owned()]),
@@ -107,9 +114,43 @@ async fn a_call_written_by_hand_follows_the_documented_format() {
 }
 
 #[tokio::test]
-async fn a_service_with_another_secret_is_refused() {
+async fn the_gateway_signs_its_own_calls_but_may_not_ask_for_grants() {
     let (iam, _server) = serve_iam().await;
-    let analytics = analytics(&iam, [("RPC_SECRET", "another-secret")]);
+    let ada = json!({ "user_id": 42 });
+
+    let status = analytics(&iam, [])
+        .scope(async || {
+            post_as(&iam, &ada, "call-6", (GATEWAY, &GATEWAY_KEYS.0), GATEWAY)
+                .await
+                .status()
+                .as_u16()
+        })
+        .await;
+
+    assert_eq!(status, 403);
+}
+
+#[tokio::test]
+async fn the_gateway_signing_under_analytics_name_is_refused() {
+    let (iam, _server) = serve_iam().await;
+    let ada = json!({ "user_id": 42 });
+
+    let status = analytics(&iam, [])
+        .scope(async || {
+            post_as(&iam, &ada, "call-7", (GATEWAY, &GATEWAY_KEYS.0), ANALYTICS)
+                .await
+                .status()
+                .as_u16()
+        })
+        .await;
+
+    assert_eq!(status, 403);
+}
+
+#[tokio::test]
+async fn a_service_signing_with_another_key_is_refused() {
+    let (iam, _server) = serve_iam().await;
+    let analytics = analytics(&iam, [("RPC_SIGN_KEY", GATEWAY_KEYS.0.as_str())]);
 
     let error = analytics
         .scope(async || rpc::send(Grants { user_id: 42 }).await)
@@ -159,7 +200,7 @@ async fn iam_too_slow_answers_503() {
 }
 
 #[tokio::test]
-async fn after_five_failures_iam_is_put_aside() {
+async fn by_default_every_call_reaches_iam_even_after_failures() {
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("a free port");
     let iam = format!("http://{}", listener.local_addr().expect("an address"));
     let attempts = Arc::new(AtomicUsize::new(0));
@@ -171,6 +212,31 @@ async fn after_five_failures_iam_is_put_aside() {
         }
     });
     let analytics = analytics(&iam, []);
+
+    analytics
+        .scope(async || {
+            for _ in 0..7 {
+                let _ = rpc::send(Grants { user_id: 42 }).await;
+            }
+        })
+        .await;
+
+    assert_eq!(attempts.load(Ordering::SeqCst), 7);
+}
+
+#[tokio::test]
+async fn after_five_failures_iam_is_put_aside() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("a free port");
+    let iam = format!("http://{}", listener.local_addr().expect("an address"));
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&attempts);
+    let _server = tokio::spawn(async move {
+        while let Ok((connection, _)) = listener.accept().await {
+            counted.fetch_add(1, Ordering::SeqCst);
+            drop(connection);
+        }
+    });
+    let analytics = analytics(&iam, [("RPC_BREAKER_FAILURE_COUNT", "5")]);
 
     let statuses = analytics
         .scope(async || {
@@ -200,7 +266,7 @@ async fn once_put_aside_iam_is_tried_again_by_a_single_call() {
             drop(connection);
         }
     });
-    let analytics = analytics(&iam, []);
+    let analytics = analytics(&iam, [("RPC_BREAKER_FAILURE_COUNT", "5")]);
 
     analytics
         .scope(async || {
@@ -232,7 +298,6 @@ fn service(name: &str) -> ApplicationBuilder {
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_envs([
             ("SERVICE_NAME", name),
-            ("RPC_SECRET", SECRET),
             ("EVENT_STREAM_TRANSPORT_DRIVER", "memory"),
             ("EVENT_STREAM_PUBLISHER_DRIVER", "direct"),
         ])
@@ -247,9 +312,15 @@ async fn serve_iam() -> (String, JoinHandle<()>) {
     let socket = listener.local_addr().expect("an address");
     drop(listener);
     let address = format!("http://{socket}");
-    let iam = service("iam")
+    let iam = service(IAM)
         .with_env("SERVER_HOST", socket.ip().to_string())
         .with_env("RPC_HTTP_PORT", socket.port().to_string())
+        .with_config(|config: &mut Config, _: &Env| {
+            config
+                .section_mut::<Archipelago>()
+                .caller(ANALYTICS, ANALYTICS_KEYS.1.clone())
+                .caller(GATEWAY, GATEWAY_KEYS.1.clone());
+        })
         .create();
     let server = tokio::spawn(async move {
         iam.command("rpc:serve").await.assert_successful();
@@ -272,28 +343,56 @@ async fn serve_iam() -> (String, JoinHandle<()>) {
 fn analytics<const N: usize>(iam: &str, envs: [(&str, &str); N]) -> Application {
     let iam = iam.to_owned();
 
-    service("analytics")
+    service(ANALYTICS)
+        .with_env("RPC_SIGN_KEY", ANALYTICS_KEYS.0.as_str())
         .with_envs(envs)
         .with_config(move |config: &mut Config, _env: &Env| {
-            config.section_mut::<RpcHttp>().service("iam", iam);
+            config.section_mut::<RpcHttp>().service(IAM, iam);
         })
         .create()
 }
 
-// a call signed as `Appels en HTTP` documents it, without the package...
+// analytics' call to `message`, signed at `timestamp`
 async fn post(iam: &str, message: &str, payload: &Value, id: &str, timestamp: i64) -> client::Response {
-    let path = format!("/iam/rpc/1/{message}");
+    post_signed(iam, message, payload, id, timestamp, (ANALYTICS, &ANALYTICS_KEYS.0), ANALYTICS).await
+}
+
+// a call to Grants, signed now by `signer` with its key, and naming `caller`
+async fn post_as(iam: &str, payload: &Value, id: &str, signer: (&str, &str), caller: &str) -> client::Response {
+    let now = laravel::now().timestamp().as_second();
+
+    post_signed(iam, "grants", payload, id, now, signer, caller).await
+}
+
+// a call signed as `Calls over HTTP` documents it, without the package: Ed25519 over the domain, then each field
+// after its length on eight bytes
+async fn post_signed(
+    iam: &str,
+    message: &str,
+    payload: &Value,
+    id: &str,
+    timestamp: i64,
+    (signer, key): (&str, &str),
+    caller: &str,
+) -> client::Response {
+    let path = format!("/{IAM}/rpc/1/{message}");
     let body = json!({ "payload": payload }).to_string();
     let context = json!({ "call-id": id }).to_string();
     let timestamp = timestamp.to_string();
-    let mut mac = Hmac::<Sha256>::new_from_slice(SECRET.as_bytes()).expect("any key fits");
-    mac.update([timestamp.as_str(), &path, &body, &context].join("\n").as_bytes());
+    let mut signed = b"archipelago-rpc-v1".to_vec();
+    for field in [signer, &timestamp, &path, &body, &context] {
+        signed.extend_from_slice(&(field.len() as u64).to_be_bytes());
+        signed.extend_from_slice(field.as_bytes());
+    }
+    let key: [u8; 32] = hex::decode(key).expect("hex").try_into().expect("32 bytes");
+    let signature = hex::encode(SigningKey::from_bytes(&key).sign(&signed).to_bytes());
 
     client::post(format!("{iam}{path}"))
         .accept_json()
+        .header("x-rpc-caller", caller)
         .header("x-rpc-timestamp", timestamp)
         .header("x-rpc-context", context)
-        .header("x-rpc-signature", hex::encode(mac.finalize().into_bytes()))
+        .header("x-rpc-signature", signature)
         .body(body, "application/json")
         .await
         .expect("iam answers")

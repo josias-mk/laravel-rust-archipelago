@@ -54,8 +54,8 @@ package.
   their side.
 - **Versioned contracts.** Each message and each event carries a version of its contents, to tell,
   for example, an old `id` field from its replacement `user_id`.
-- **Circuit breaker.** A service that stops answering is put aside for a few seconds, instead of
-  holding back everyone that calls it.
+- **Circuit breaker, opt-in.** A service that stops answering can be put aside for a few seconds,
+  instead of holding back everyone that calls it.
 
 ## What the package leaves to you
 

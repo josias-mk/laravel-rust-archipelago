@@ -56,8 +56,8 @@ combinent plusieurs fonctions du paquet.
   l'appliquent chez eux.
 - **Contrats versionnés.** Chaque message et chaque événement porte une version de son contenu,
   pour distinguer, par exemple, un ancien champ `id` de son remplaçant `user_id`.
-- **Disjoncteur.** Un service qui ne répond plus est mis à l'écart quelques secondes, au lieu de
-  retenir tous ceux qui l'appellent.
+- **Disjoncteur, à activer.** Un service qui ne répond plus peut être mis à l'écart quelques
+  secondes, au lieu de retenir tous ceux qui l'appellent.
 
 ## Ce que le paquet vous laisse
 

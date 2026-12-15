@@ -24,9 +24,11 @@ import (
 
 // Config is the middleware's settings, from Traefik's dynamic configuration.
 type Config struct {
-	// Where iam answers its messages over RPC, and the secret every service signs them with.
-	Rpc       string `json:"rpc,omitempty"`
-	RpcSecret string `json:"rpcSecret,omitempty"`
+	// Where iam answers RPC calls, the name the gateway calls under (its SERVICE_NAME) and the key it signs
+	// with (its RPC_SIGN_KEY), whose other half iam holds as RPC_GATEWAY_VERIFY_KEY.
+	Rpc        string `json:"rpc,omitempty"`
+	RpcCaller  string `json:"rpcCaller,omitempty"`
+	RpcSignKey string `json:"rpcSignKey,omitempty"`
 	// The secret that signs X-Identity, the same in every service (GATEWAY_SECRET).
 	GatewaySecret string `json:"gatewaySecret,omitempty"`
 	Header        string `json:"header,omitempty"`
@@ -59,8 +61,13 @@ type auth struct {
 
 // New builds the middleware.
 func New(_ context.Context, next http.Handler, config *Config, _ string) (http.Handler, error) {
-	if config.Rpc == "" || config.RpcSecret == "" || config.GatewaySecret == "" {
-		return nil, errors.New("gatewayauth: rpc, rpcSecret and gatewaySecret are required")
+	if config.Rpc == "" || config.RpcCaller == "" || config.RpcSignKey == "" || config.GatewaySecret == "" {
+		return nil, errors.New("gatewayauth: rpc, rpcCaller, rpcSignKey and gatewaySecret are required")
+	}
+
+	iam, err := rpc.NewClient(config.Rpc, config.RpcCaller, config.RpcSignKey, &http.Client{Timeout: time.Duration(config.RpcTimeout) * time.Second})
+	if err != nil {
+		return nil, err
 	}
 
 	var cache *redis.Server
@@ -77,7 +84,7 @@ func New(_ context.Context, next http.Handler, config *Config, _ string) (http.H
 	return &auth{
 		next:   next,
 		config: config,
-		iam:    rpc.Client{Host: config.Rpc, Secret: config.RpcSecret, HTTP: &http.Client{Timeout: time.Duration(config.RpcTimeout) * time.Second}},
+		iam:    iam,
 		cache:  cache,
 	}, nil
 }
