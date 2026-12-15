@@ -1567,7 +1567,7 @@ dependencies = [
 
 [[package]]
 name = "laravel-archipelago"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ed25519-dalek",
  "futures-util",
@@ -1589,7 +1589,7 @@ dependencies = [
 
 [[package]]
 name = "laravel-archipelago-macros"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1598,7 +1598,7 @@ dependencies = [
 
 [[package]]
 name = "laravel-archipelago-rpc-http"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "laravel-archipelago",
  "laravel-rust",

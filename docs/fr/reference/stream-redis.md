@@ -6,7 +6,7 @@ La bibliothèque demande Redis 7 ou plus.
 Un autre système se branche par son propre pilote : voir [écrire un pilote](/fr/extend/driver).
 
 ```toml
-laravel-archipelago-stream-transport-redis = "0.5"
+laravel-archipelago-stream-transport-redis = "0.6"
 ```
 
 ## Réglages
