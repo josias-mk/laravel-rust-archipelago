@@ -26,11 +26,6 @@ demande à la fois par le nom de l'opération suivi de `_SIZE` (`PULL_SIZE`, `RE
 | `RPC_TIMEOUT` | 2 s | attente maximale d'une réponse |
 | `RPC_BREAKER_FAILURE_COUNT` | 5 | échecs de suite avant la mise à l'écart d'un service |
 | `RPC_BREAKER_OPEN_TIME` | 10 s | durée de la mise à l'écart |
-| `RPC_RETRY_GUARD_TIME` | 60 s | durée de mémorisation des identifiants par `RetryGuard` |
-
-`RetryGuard` refuse les appels dont l'identifiant a déjà été accepté. Avec le transport HTTP, la durée
-de mémorisation doit couvrir au moins le double de `RPC_HTTP_SIGNATURE_TTL`, le réglage de validité
-des signatures. Une durée plus courte empêche le démarrage de l'application.
 
 ### Cache distribué (option `distributed-cache`)
 
@@ -53,8 +48,8 @@ se choisit à l'appel, avec `.connection(nom).remember(…)` ; pour y effacer, d
 | `EVENT_STREAM_CONSUMER_TAKEOVER_TIME` | 60 s | délai avant qu'un autre processus reprenne ce qu'un processus arrêté tenait |
 | `EVENT_STREAM_CONSUMER_HEARTBEAT_TIME` | 20 s | intervalle de renouvellement ou de vérification des réservations |
 | `EVENT_STREAM_CONSUMER_SINGLE_ACTIVE` | `false` | un seul processus du service lit à la fois |
-| `EVENT_STREAM_CONSUMER_START` | `all` | où le service commence à lire, à son premier `stream:consume` seulement : `all` au plus ancien événement que le flux garde, `new` aux événements écrits ensuite ; un flux déclaré avec `.start(…)` le remplace |
-| `EVENT_STREAM_CONSUMER_HANDLE_ONCE_TIME` | 7 jours | conservation des réussites gardées par `HandleOnce` et des lignes d'inbox traitées |
+| `EVENT_STREAM_CONSUMER_START` | `all` | où le service commence à lire, à son premier `stream:consume` seulement : `all` au plus ancien événement que le flux garde, `new` aux événements écrits ensuite ; un flux déclaré avec `.start(…)` le remplace ; `stream:consume` refuse un départ que son pilote ne sait pas suivre |
+| `EVENT_STREAM_CONSUMER_HANDLED_KEEP_TIME` | 7 jours | durée pendant laquelle `HandleOnce` retient qu'un handler a traité un événement |
 | `EVENT_STREAM_CONSUMER_ON_FAILURE` | `block` | conduite quand un handler a épuisé ses essais : `block`, `skip` ou `defer` |
 | `EVENT_STREAM_CONSUMER_BACKOFF_TIMES` | `2,4,8,16,32,60` | secondes d'attente avant chaque nouvel essai d'un handler, et après chaque erreur de lecture du flux ; la dernière se répète |
 | `EVENT_STREAM_CONSUMER_DRIVER` | `direct` | réception directe ou réception avec stockage `inbox` |
@@ -99,7 +94,7 @@ non confirmés pour réessayer l'envoi. La réservation d'un événement ou d'un
   (`#[stream_handler(tries = 3, backoff = [10.seconds(), 1.minutes()], on_failure = defer)]`), un flux
   par sa déclaration (`Stream::driver("redis").tries(3)…`, plus bas) ; le consumer prend celles du
   handler, sinon celles du flux, sinon ces réglages. Une autre valeur que `block`, `skip` ou `defer`
-  empêche le service de démarrer. [Un handler qui échoue](/fr/run/streams#un-handler-qui-echoue)
+  empêche le service de démarrer. [Un handler qui échoue](/fr/talk/events#un-handler-qui-echoue)
   détaille les trois.
 - **Les attentes** : avec `2,4,8`, le handler est retenté 2 s après le premier échec, 4 s après le
   deuxième, puis toutes les 8 s. Avec `block`, les essais ne s'arrêtent pas, et `stream:skip` débloque le

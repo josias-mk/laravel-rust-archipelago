@@ -47,7 +47,7 @@ uses it this way:
 | `EVENT_STREAM_CONSUMER_WAIT_TIME` | 5 s | `BLOCK` of `XREADGROUP` on the stream, on a separate connection; without an answer after twice that, the connection is considered lost |
 | `EVENT_STREAM_CONSUMER_PULL_SIZE` | 50 | most events a `pull` returns, retries included |
 | `EVENT_STREAM_CONSUMER_TAKEOVER_TIME` | 60 s | several readers: `XAUTOCLAIM` delay, and silence after which a process with no event in progress leaves the group; single reader: lifetime of the reader key |
-| `EVENT_STREAM_CONSUMER_HANDLE_ONCE_TIME` | 7 days | lifetime of the `consumptions:{event_id}:{handler}` key of a `handle_once` handling |
+| `EVENT_STREAM_CONSUMER_HANDLED_KEEP_TIME` | 7 days | lifetime of the `consumptions:{event_id}:{handler}` key that `HandleOnce` writes |
 
 Each `stream:consume` process reads under the name `{service}:{uuid}`, drawn when it starts. Redis
 notes under this name each event it gives it, until it is confirmed.
@@ -90,9 +90,17 @@ whether the key has been freed. When it takes over, a process takes back everyth
 progress, then handles it from the oldest to the newest before the new events:
 
 ```
-process notifications:7f3a: send_welcome fails on Ada's signup with block, then the process stops
-process notifications:c21e: waits for the lock to expire (EVENT_STREAM_CONSUMER_TAKEOVER_TIME), takes over reading
-  takes back the signups reserved for 7f3a, then reads the new signups
+notifications:7f3a                 Redis                    notifications:c21e
+        │                             │                               │
+        │  reads Ada's signup ───────►│                               │
+        │  send_welcome fails         │                               │
+        │  (block)                    │                               │
+        ✗  the process stops          │                               │
+                                      │                               │  waits for the lock to expire
+                                      │                               │  (TAKEOVER_TIME)
+                                      │◄──────── takes over reading ──┤
+                                      │◄─ takes back what 7f3a held ──┤
+                                      │◄──────── reads what follows ──┤
 ```
 
 A clean stop gives the key back right away: the other process takes over without waiting.
@@ -117,7 +125,43 @@ After a failure, the course is set on the handler, on the stream, or by
 | `skip` | it is given up for this event |
 | `defer` | the failure is kept in `stream:{stream}:{service}:failures`, then retried on demand |
 
-[A failing handler](/en/run/streams#a-failing-handler) details them.
+[A failing handler](/en/talk/events#a-failing-handler) details them.
 
 Nothing is removed at write time: a service added later can read everything again, and you
-[clean up the stream](/en/run/streams#scheduling) with a scheduled task.
+[clean up the stream](/en/talk/events#scheduling) with a scheduled task.
+
+## An event’s envelope
+
+```json
+{
+  "id": "0191f3c2-8a41-7c2e-9b55-3f1c7d0a4e88",
+  "emitter": "iam",
+  "name": "iam.user.registered",
+  "payload": { "id": 42 },
+  "headers": { "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-5e1c2f0a9b3d4e6f-01" },
+  "emitted_at": "2026-12-02T09:14:03.512000Z",
+  "recipients": [],
+  "stream": "default",
+  "version": 1
+}
+```
+
+The `id` identifier stays the same when the publisher tries sending this event again. The consumer,
+which receives the events and runs the handling functions, uses this identifier to recognise a new
+delivery and find the handling already recorded.
+
+`headers` carries `traceparent` and `tracestate` (W3C Trace Context format) when the announcing service
+traces. With the `PropagateContext` interceptor, it also carries one `context.<name>` key per context
+value, whose value is a JSON text: `"context.locale": "\"fr\""`. A program written in another language
+decodes this text to read the value, and encodes it as JSON to send one.
+
+## The stream, for another language
+
+| Item | Value |
+|---|---|
+| stream key | `stream:{stream}`, `{stream}` being the envelope's `stream` field |
+| publishing | `XADD {key} * envelope {json}` |
+| reading | one group named after the program |
+| group creation | from `0`, or from `$` to read only the events written afterwards |
+| acknowledgement | `XACK` after handling |
+

@@ -21,17 +21,15 @@ En développement, lancez-les avec `laravel <commande>` ; en production, avec le
 | `stream:flush-failures` | efface les échecs |
 | `stream:list-publications` | avec `outbox` : liste les événements pas encore envoyés, et le processus qui tient chacun |
 | `stream:forget-publication <identifiant>` | avec `outbox` : renonce à envoyer cet événement |
-| `stream:prune-consumptions [--days]` | avec `inbox` : retire les lignes traitées ou abandonnées depuis plus de `EVENT_STREAM_CONSUMER_HANDLE_ONCE_TIME` (7 jours) |
+| `stream:prune-consumptions` | avec `inbox` : retire les lignes traitées ou abandonnées, jusqu'à `--until` s'il est donné |
 
 | Option | Commandes |
 |---|---|
 | `--stream` | `consume`, `skip`, `monitor`, `replay`, `prune`, `clear`, `export`, `import`, et les quatre commandes des échecs : `default` quand elle manque |
-| `--days` | `prune-consumptions` (`EVENT_STREAM_CONSUMER_HANDLE_ONCE_TIME` par défaut) |
 | `--event` | `retry-failures` : seulement les échecs des événements de ce nom |
 | `--handler` | `retry-failures`, `forget-failure` : seulement les échecs de ce handler |
-| `--hours` | `flush-failures` : seulement les échecs de plus de tant d'heures ; `prune` : retire jusqu'à tant d'heures avant l'exécution, sans `--until` |
 | `--since` | `replay`, `export`, `import` |
-| `--until` | `replay`, `skip`, `prune`, `export`, `import` |
+| `--until` | `replay`, `skip`, `prune`, `export`, `import`, `flush-failures`, `prune-consumptions` |
 | `--where` | `replay`, `export`, `import` |
 | `--emitter` | `export`, `import` |
 | `--acknowledged` | `export` : seulement ce que tous ont confirmé ; avec `--until`, la plus ancienne des deux limites |
@@ -40,7 +38,10 @@ En développement, lancez-les avec `laravel <commande>` ; en production, avec le
 | `--force` | `clear` : sans confirmation en production |
 
 `--since` et `--until` prennent une date en UTC (`"2026-12-02 09:00"`), comme l'horloge de Laravel
-Rust, ou un identifiant d'entrée du flux (`1733130000000-0`) : l'identifiant vise un événement précis.
+Rust, une durée comptée en arrière depuis le lancement (`7d`, `48h`, `30m`), ou un identifiant
+d'entrée du flux (`1733130000000-0`) : l'identifiant vise un événement précis. Une tâche planifiée
+avec `--until=7d` relit la date à chaque passage. `flush-failures` et `prune-consumptions` ne lisent
+pas le flux : ils refusent un identifiant d'entrée.
 
 Les commandes marquées « avec `outbox` » viennent de la bibliothèque
 `laravel-archipelago-stream-publisher-outbox`, celles marquées « avec `inbox` » de
@@ -48,7 +49,7 @@ Les commandes marquées « avec `outbox` » viennent de la bibliothèque
 
 ### Reprendre un envoi interrompu
 
-Avec `outbox`, l'action d'inscription conserve l'événement d'Ada dans sa base avant l'envoi.
+Avec `outbox`, l'action qui émet un événement le conserve dans la base du service avant l'envoi.
 Si le processus d'envoi s'arrête, `stream:publish` peut reprendre cette publication. La commande
 attend que la réservation du processus précédent expire avant de reprendre l'envoi : deux processus
 ne doivent pas envoyer simultanément la même publication. Laissez `stream:publish` en marche pour
@@ -66,11 +67,13 @@ handlers, les fonctions qui traitent un événement. `stream:retry-failures <ide
 traitements en attente ; `--handler` permet de choisir une seule fonction. La commande prépare la
 relance, puis `stream:consume` exécute les fonctions concernées.
 
-```text
-commande de relance           stockage des échecs        stream:consume
-        |-- remet en attente -------->|                        |
-        |                             |<-- lit les relances ---|
-        |                             |                        |-- lance les fonctions en échec
+```
+stream:retry-failures          stockage des échecs           stream:consume
+        │                               │                           │
+        │  remet en attente ───────────►│                           │
+        │                               │◄──── lit les relances ────┤
+        │                               │                           │  lance les fonctions
+        │                               │                           │  en échec
 ```
 
 Laissez `stream:consume` en marche pour exécuter les relances préparées par la commande.
@@ -89,7 +92,7 @@ appelé consumer. Ce choix détermine aussi le stockage des échecs :
   et réexécute la fonction concernée.
 
 Les commandes des échecs, `stream:monitor` et `stream:replay` concernent le service dont vous lancez
-le binaire. Le [parcours d'un traitement en échec](/fr/run/streams#avec-defer) montre les appels
+le binaire. Le [parcours d'un traitement en échec](/fr/talk/events#avec-defer) montre les appels
 entre la commande, le consumer et le transport.
 
 ## Appels

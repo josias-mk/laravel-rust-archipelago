@@ -1,0 +1,15 @@
+/* the page uses the whole window instead of a centred band */
+:root {
+  --vp-layout-max-width: 100%;
+}
+
+/* the text takes all the room between the sidebar and the page outline */
+.VPContent .VPDoc.has-aside .content .content-container {
+  max-width: none;
+}
+
+/* diagrams (code blocks without a language) sit in the middle of their frame */
+.vp-doc div.language- pre {
+  width: fit-content;
+  margin: 0 auto;
+}

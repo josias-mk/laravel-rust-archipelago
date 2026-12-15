@@ -1,33 +1,41 @@
 # Garder une copie des données d'un autre service
 
-À la fin de cette page, `send_welcome`, dans `notifications`, prépare le mail de bienvenue avec une
-adresse lue dans la base locale.
+À la fin de cette page, vous savez garder dans la base d'un service une copie des données d'un autre,
+la lire, choisir ce qu'elle garde et la réparer.
 
-La fonction `send_welcome` a besoin du nom, de l'adresse et de la langue d'Ada pour préparer son mail.
-Une lecture locale permet de préparer ce mail même quand `iam` est arrêté. `notifications` garde donc
-une copie des champs partagés des utilisateurs dans sa propre base.
+Une copie est une table, dans la base d'un service, qui reprend les champs partagés des données d'un
+autre service. Le paquet la tient à jour à partir des annonces de ce service. Le service lit alors ces
+données chez lui, même quand l'autre est arrêté. Dans le projet d'exemple, `notifications` garde une
+copie des utilisateurs d'`iam` pour préparer le mail de bienvenue d'Ada.
 
 ```
-iam : un utilisateur est enregistré ou supprimé
-  └─ les colonnes désignées partent dans un événement
-       └─ flux
-            └─ consommateur de notifications ──► sa table iam_users
+iam                         flux                        notifications
+ │                            │                               │
+ │  Ada est enregistrée,      │                               │
+ │  modifiée ou supprimée     │                               │
+ │                            │                               │
+ │  annonce les colonnes ────►│                               │
+ │  partagées d'Ada           │                               │
+ │                            │  le consumer la reçoit ──────►│
+ │                            │                               │  le paquet écrit Ada
+ │                            │                               │  dans la table iam_users
 ```
 
-## iam désigne les champs partagés {#iam-designe-ce-qui-sort}
+## Désigner les champs partagés
 
-Rien n'est copié sans être nommé : `iam` annonce les colonnes de la copie, et seulement elles. Le mot de
-passe et les jetons restent chez `iam`.
+Rien n'est copié sans être nommé : le service qui possède les données annonce les colonnes de la copie,
+et seulement elles. Chez `iam`, le mot de passe et les jetons ne sortent pas.
 
 ```rust
-// services/iam/src/models/user.rs
 use common::foundation::enums::Locale;
 use common::iam::shadows::UserShadow;
 use laravel::auth::{Authenticatable, RememberToken};
 use laravel::hash::PasswordHash;
-use laravel::model::model;
+use laravel::model::{BelongsToMany, model};
 use laravel::time::Timestamp;
 use archipelago::shadow::shadowed;
+
+use crate::models::Role;
 
 #[shadowed(UserShadow)]
 #[model]
@@ -45,6 +53,9 @@ pub struct User {
     pub remember_token: Option<RememberToken>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+
+    #[belongs_to_many]
+    pub roles: BelongsToMany<Role>,
 }
 ```
 
@@ -57,17 +68,16 @@ dans la transaction d'écriture. Une colonne déclarée dans la copie mais absen
 
 ## La forme de la copie
 
-`iam` la décrit une fois, avec sa table, pour tous les services qui voudront la garder :
+Le service qui possède les données la décrit une fois, avec sa table, pour tous les services qui
+voudront la garder. Chez `iam` :
 
 ```rust
-// common/src/iam/shadows/mod.rs
 mod user_shadow;
 
 pub use user_shadow::UserShadow;
 ```
 
 ```rust
-// common/src/iam/shadows/user_shadow.rs
 use laravel::auth::Authenticatable;
 use laravel::hash::PasswordHash;
 use laravel::model::model;
@@ -108,14 +118,13 @@ impl Authenticatable for UserShadow {
 ```
 
 La copie sert aussi d'utilisateur d'une demande : `analytics`, qui la garde comme `notifications`, y
-trouve la personne nommée par `X-Identity` ([les appels](/fr/talk/calls#analytics-verifie-l-identite-et-la-permission)).
+trouve la personne nommée par `X-Identity` ([authentification](/fr/use-cases/authentication)).
 Laravel Rust admet un utilisateur sans mot de passe, quand il s'est identifié ailleurs.
 
 `analytics` utilise aussi la date de création conservée dans cette copie pour calculer les
 inscriptions par heure. Cette date vient d'`iam`, pas du moment où la copie est reçue.
 
 ```rust
-// common/src/iam/database/shadows/users/2026_12_02_000000_create_iam_users_table.rs
 use laravel::db::AnyTransaction;
 
 pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
@@ -133,13 +142,13 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
 }
 ```
 
-## notifications conserve la copie {#notifications-la-garde}
+## Conserver la copie
 
-Une ligne dans son [fichier de configuration](/fr/reference/configuration#le-fichier-de-configuration)
-suffit. `laravel migrate` crée alors la table, et `stream:consume` la tient à jour.
+Le service qui garde la copie la déclare par une ligne dans son
+[fichier de configuration](/fr/reference/configuration#le-fichier-de-configuration).
+`laravel migrate` crée alors la table, et `stream:consume` la tient à jour.
 
 ```rust
-// services/notifications/src/config/archipelago.rs
 use common::iam::shadows::UserShadow;
 use laravel::config::{Config, Env};
 use archipelago::config::Archipelago;
@@ -150,146 +159,12 @@ pub fn archipelago(config: &mut Config, _env: &Env) {
 }
 ```
 
-## notifications écrit au nouvel inscrit
+## Lire la copie
 
-La copie se lit comme n'importe quel modèle.
-
-```rust
-// services/notifications/database/migrations/2026_12_02_000000_create_notifications_table.rs
-use laravel::db::AnyTransaction;
-
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
-    tx.schema()
-        .create("notifications", |table| {
-            table.id();
-            table.big_integer("user_id").index();
-            table.string("type");
-            table.timestamps();
-        })
-        .await
-}
-```
-
-```rust
-// services/notifications/src/models/notification.rs
-use laravel::model::model;
-use laravel::prelude::*;
-use laravel::time::Timestamp;
-use serde::{Deserialize, Serialize};
-
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
-#[serde(rename_all = "snake_case")]
-pub enum NotificationType {
-    Welcome,
-}
-
-#[model]
-pub struct Notification {
-    pub id: i64,
-    pub user_id: i64,
-    pub r#type: NotificationType,
-    pub created_at: Timestamp,
-    pub updated_at: Timestamp,
-}
-```
-
-```rust
-// services/notifications/src/models/mod.rs, alongside existing models
-mod notification;
-
-pub use notification::Notification;
-```
-
-```rust
-// services/notifications/src/mail/mod.rs
-mod welcome;
-
-pub use welcome::Welcome;
-```
-
-```rust
-// services/notifications/src/mail/welcome.rs
-use common::foundation::enums::Locale;
-use laravel::mail::{Mailable, Message};
-use laravel::view::{data, view};
-
-pub struct Welcome {
-    pub name: String,
-    pub locale: Locale,
-}
-
-impl Mailable for Welcome {
-    fn build(&self) -> laravel::Result<Message> {
-        let (subject, template) = match self.locale {
-            Locale::Fr => ("Bienvenue", "mail.welcome-fr"),
-            Locale::En => ("Welcome", "mail.welcome-en"),
-        };
-
-        Ok(Message::new()
-            .subject(subject)
-            .view(view(template, data! { name => self.name })))
-    }
-}
-```
-
-```html
-<!-- services/notifications/resources/views/mail/welcome-fr.html -->
-<p>Bienvenue, {{ name }}.</p>
-```
-
-```html
-<!-- services/notifications/resources/views/mail/welcome-en.html -->
-<p>Welcome, {{ name }}.</p>
-```
-
-Le mail part dans la langue qu'Ada avait à son inscription : `iam` l'a notée et l'envoie avec la
-copie, comme son nom et son adresse.
-
-```rust
-// services/notifications/src/handlers/send_welcome.rs
-use common::iam::events::UserRegistered;
-use common::iam::shadows::UserShadow;
-use laravel::model::create;
-use laravel::{db, mail};
-use archipelago::stream::{HandleOnce, stream_handler};
-
-use crate::mail::Welcome;
-use crate::models::{Notification, NotificationType};
-
-// The table allows another row for Ada; HandleOnce filters repeated deliveries.
-#[stream_handler(interceptors = [HandleOnce])]
-pub async fn send_welcome(event: UserRegistered) -> laravel::Result<()> {
-    let user = UserShadow::find_or_fail(event.user_id).await?;
-
-    // The row and the queued mail commit together.
-    db::transaction(async |_tx| {
-        create!(Notification {
-            user_id: user.id,
-            r#type: NotificationType::Welcome,
-        })
-        .await?;
-
-        // The queued mail is released only after the transaction commits.
-        mail::to(&user.email)
-            .queue(Welcome { name: user.name.clone(), locale: user.locale })
-            .await?;
-
-        Ok(())
-    })
-    .await
-}
-```
-
-```rust
-// services/notifications/src/handlers/mod.rs
-mod send_welcome;
-```
-
-```rust
-// services/notifications/src/lib.rs, alongside existing modules
-pub mod handlers;
-pub mod mail;
-```
+La copie se lit comme n'importe quel modèle, et ne s'écrit pas : seul le paquet y écrit, à partir des
+annonces du propriétaire. Le handler [`send_welcome`](/fr/talk/events#traiter) de `notifications`
+y lit Ada avec `UserShadow::find_or_fail(event.user_id)`, puis lui écrit dans la langue qu'elle avait à
+son inscription, que la copie garde comme son nom et son adresse.
 
 L'action d'inscription crée le modèle `User` avant d'émettre `UserRegistered`. Le paquet annonce donc
 la copie d'Ada avant l'événement d'inscription, dans la même transaction et sur le même flux.
@@ -317,16 +192,24 @@ logique, le paquet retient la date du retrait dans une table à lui, `shadow_rem
 réapparaître la ligne. Pour une suppression, la version est la plus récente des deux dates, `updated_at`
 et la date du retrait.
 
-## Ne garder qu'une partie
+## Choisir ce que la copie garde
 
-Par défaut, `keep::<UserShadow>()` conserve tous les utilisateurs annoncés. Un `Keeper` définit les
-règles de synchronisation d'une copie : les lignes acceptées, leur version et les valeurs calculées
-avant écriture. Pour ne conserver que les utilisateurs dont l'adresse est vérifiée, une application
-réutilise les champs, la table et la migration de `UserShadow` avec la règle suivante. C'est une
-variante : `notifications`, dans l'exemple, conserve tous les utilisateurs.
+Le propriétaire annonce toutes ses lignes, à tous les services qui gardent sa copie. Chacun de ces
+services peut décider, ligne par ligne, ce qu'il en garde : c'est le rôle d'un `Keeper`. Il reprend la
+copie telle qu'elle est déclarée (ses colonnes, sa table, sa migration) et ajoute ses propres règles :
+
+| Méthode | Ce qu'elle décide | Sans elle |
+|---|---|---|
+| `should_be_shadowed(ligne)` | si la ligne est gardée ; une ligne refusée n'est pas écrite, et quitte la copie si elle y était | toutes les lignes sont gardées |
+| `version(ligne)` | la version comparée à celle de la ligne gardée : une annonce plus ancienne est ignorée | `updated_at` en millisecondes, si la copie l'a |
+| `before_sync(ligne, précédente)` | les valeurs que la copie calcule elle-même avant l'écriture, que le propriétaire n'annonce pas | aucune |
+
+`keep::<UserShadow>()` garde la copie avec les règles par défaut. Un service passe son `Keeper` à la
+place : `keep::<MailableUsers>()`.
+
+Par exemple, un service qui n'écrit qu'aux utilisateurs ayant vérifié leur adresse ne garde que ceux-là :
 
 ```rust
-// services/notifications/src/shadows/mailable_users.rs
 use common::iam::shadows::UserShadow;
 use archipelago::shadow::Keeper;
 
@@ -343,7 +226,6 @@ impl Keeper for MailableUsers {
 ```
 
 ```rust
-// services/notifications/src/config/archipelago.rs, using this Keeper instead of UserShadow
 use laravel::config::{Config, Env};
 use archipelago::config::Archipelago;
 
@@ -354,21 +236,15 @@ pub fn archipelago(config: &mut Config, _env: &Env) {
 }
 ```
 
-| Méthode de `Keeper` | Rôle | Par défaut |
-|---|---|---|
-| `version(row) -> Option<i64>` | la version de la ligne | `updated_at` en millisecondes, si la copie l'a |
-| `should_be_shadowed(row) -> bool` | garder ou non la ligne ; une ligne refusée n'est jamais écrite, et quitte la copie si elle y était | tout garder |
-| `before_sync(row, previous)` | calculer avant l'écriture ce que la source n'annonce pas ; `previous` est la ligne gardée | ne rien changer |
-
 `UserShadow` a pour cela le champ `email_verified_at`, que `User` a aussi.
 
 ## Réagir quand la copie change
 
 Le paquet écrit la copie par des écritures de modèle : Laravel Rust lance alors `Created`, `Updated` et
-`Deleted<UserShadow>`, qu'un `#[listener]` du service écoute comme pour n'importe quel modèle.
+`Deleted<UserShadow>`, qu'un `#[listener]` du service écoute comme pour n'importe quel modèle. Par
+exemple, ce listener, qui ne fait pas partie du projet d'exemple :
 
 ```rust
-// services/notifications/src/listeners/address_changed.rs
 use common::iam::shadows::UserShadow;
 use laravel::event::{Event, listener};
 use laravel::model::Updated;
@@ -385,7 +261,8 @@ pub async fn address_changed(event: Event<Updated<UserShadow>>) -> laravel::Resu
 
 ## Remplir et réparer
 
-Une copie ajoutée après coup est vide, et une écriture en masse chez `iam` n'est pas annoncée. Les
+Une copie ajoutée après coup est vide, et une écriture en masse chez le service qui possède les
+données n'est pas annoncée. Les
 mêmes commandes règlent les deux cas :
 
 ```shell
@@ -411,3 +288,47 @@ lancent un second consommateur :
 
 L'ordre n'existe qu'à l'intérieur d'un flux. Ici, `send_welcome` a besoin que la copie soit remplie
 avant l'inscription : gardez les deux sur le même flux.
+
+## Tester
+
+Un test ne peut pas écrire la copie lui-même : elle refuse toute écriture sauf celle du paquet.
+`shadow::announce` envoie l'annonce comme le ferait `iam`, et le paquet l'écrit dans la copie :
+
+```rust
+let ada: UserShadow = serde_json::from_value(json!({
+    "id": 42,
+    "name": "Ada",
+    "email": "ada@example.com",
+    "locale": "fr",
+    "created_at": laravel::now().timestamp(),
+    "updated_at": laravel::now().timestamp(),
+}))?;
+shadow::announce(ada).await?;
+```
+
+## Sur le fil
+
+Un programme écrit dans un autre langage peut être le propriétaire d'une copie. Il annonce chaque
+changement par un événement `archipelago.shadow.changed` sur le flux de la copie :
+
+```json
+{
+  "id": "0191f3c2-8a41-7c2e-9b55-3f1c7d0a4e88",
+  "emitter": "iam",
+  "name": "archipelago.shadow.changed",
+  "payload": {
+    "source": "users",
+    "key": 42,
+    "attributes": { "name": "Ada", "email": "ada@example.com", "updated_at": "2026-12-02T09:14:03Z" }
+  },
+  "headers": {},
+  "emitted_at": "2026-12-02T09:14:03.512000Z",
+  "recipients": [],
+  "stream": "default",
+  "version": 1
+}
+```
+
+`source` est la table d'origine, `key` l'identifiant de la ligne et `attributes` les colonnes
+copiées. Une suppression ajoute, à côté de `attributes`, un champ `deleted_at` : la date de la
+suppression, qui sert à ignorer une annonce plus ancienne arrivée après elle.

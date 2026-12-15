@@ -216,7 +216,7 @@ laravel-archipelago-stream-transport-redis = "0.4"
 laravel-archipelago-stream-publisher-outbox = "0.4"
 ```
 
-Then [register the providers and configure the service](docs/en/understand/service.md): its name, the address of
+Then [register the providers and configure the service](docs/en/getting-started/installation.md): its name, the address of
 `iam`, the shared signing secret and the Redis connection used for events.
 
 HTTP calls require a separate server process: set `RPC_HTTP_PORT` and run `./iam rpc:serve`.

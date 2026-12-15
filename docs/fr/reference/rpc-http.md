@@ -120,10 +120,109 @@ un client écrit dans un autre langage l'encode en JSON pour l'envoyer et la dé
 | 404 avec `x-rpc-answer` | rien à répondre |
 | 200 ou 404 sans `x-rpc-answer` | réponse d'un autre serveur (serveur web, proxy, mauvais port) : erreur qui nomme l'adresse appelée |
 | 400 | message ou version inconnus |
-| 403 | signature absente, périmée ou fausse ; ou appel déjà reçu, avec [`RetryGuard`](/fr/talk/calls#refuser-un-appel-deja-recu) |
+| 403 | signature absente, périmée ou fausse |
 | 422 | message refusé par ses règles |
 
 Le destinataire ajoute l'en-tête `x-rpc-answer: 1` à chaque réponse 200 ou 404 qu'il produit. Un
 client écrit dans un autre langage lit une valeur, ou l'absence de réponse, seulement quand cet
 en-tête est présent : un appel envoyé par erreur au serveur web d'`iam` reçoit un 404 sans cet
 en-tête, qui ne doit pas se lire comme « jeton inconnu ».
+
+## Un appel écrit dans un autre langage
+
+La passerelle signe son appel comme les services signent les leurs ([appels en HTTP](/fr/reference/rpc-http)).
+En Go, l'appel entier tient dans un paquet :
+
+```go
+// gateway/plugins/auth/rpc/rpc.go
+// Package rpc sends signed HTTP calls to laravel-archipelago-rpc-http.
+package rpc
+
+import (
+	"bytes"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Client sends calls to Host and signs them with Secret.
+type Client struct {
+	Host   string
+	Secret string
+	HTTP   *http.Client
+}
+
+// Call returns the answer, or false for 404, refused or unreachable calls.
+func (c Client) Call(service string, version int, message string, payload any, now time.Time) (json.RawMessage, bool) {
+	path := fmt.Sprintf("/%s/rpc/%d/%s", service, version, message)
+
+	body, err := json.Marshal(map[string]any{"payload": payload})
+	if err != nil {
+		return nil, false
+	}
+
+	id, ok := newCallID()
+	if !ok {
+		return nil, false
+	}
+
+	timestamp := strconv.FormatInt(now.Unix(), 10)
+	// Each call carries its own identifier.
+	context, err := json.Marshal(map[string]string{"call-id": id})
+	if err != nil {
+		return nil, false
+	}
+
+	mac := hmac.New(sha256.New, []byte(c.Secret))
+	mac.Write([]byte(strings.Join([]string{timestamp, path, string(body), string(context)}, "\n")))
+
+	request, err := http.NewRequest(http.MethodPost, strings.TrimRight(c.Host, "/")+path, bytes.NewReader(body))
+	if err != nil {
+		return nil, false
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Accept", "application/json")
+	request.Header.Set("X-Rpc-Timestamp", timestamp)
+	request.Header.Set("X-Rpc-Context", string(context))
+	request.Header.Set("X-Rpc-Signature", hex.EncodeToString(mac.Sum(nil)))
+
+	response, err := c.HTTP.Do(request)
+	if err != nil {
+		return nil, false
+	}
+	defer response.Body.Close()
+
+	if response.StatusCode != http.StatusOK {
+		return nil, false
+	}
+
+	var answer json.RawMessage
+	if json.NewDecoder(response.Body).Decode(&answer) != nil {
+		return nil, false
+	}
+
+	return answer, true
+}
+
+// newCallID creates a version 4 UUID.
+func newCallID() (string, bool) {
+	raw := make([]byte, 16)
+	if _, err := rand.Read(raw); err != nil {
+		return "", false
+	}
+	raw[6] = raw[6]&0x0f | 0x40
+	raw[8] = raw[8]&0x3f | 0x80
+
+	text := hex.EncodeToString(raw)
+
+	return text[0:8] + "-" + text[8:12] + "-" + text[12:16] + "-" + text[16:20] + "-" + text[20:], true
+}
+```
+

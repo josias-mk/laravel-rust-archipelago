@@ -8,7 +8,11 @@ export default defineConfig({
   lang: 'fr-FR',
   cleanUrls: true,
   themeConfig: {
-    search: { provider: 'local' },
+    search: {
+      provider: 'local',
+      // a section matches only when it holds every word typed
+      options: { miniSearch: { searchOptions: { combineWith: 'AND' } } },
+    },
   },
   // fr and en are peers, with no root locale: the language switch maps /fr/x to /en/x
   locales: {
@@ -18,54 +22,46 @@ export default defineConfig({
       link: '/fr/',
       description: 'Des applications Laravel Rust en microservices : appels signés, événements fiables, copies en lecture seule.',
       themeConfig: {
-        outline: { level: [2, 3], label: 'Sur cette page' },
+        outline: { level: [2, 4], label: 'Sur cette page' },
         docFooter: { prev: 'Page précédente', next: 'Page suivante' },
         sidebarMenuLabel: 'Menu',
         returnToTopLabel: 'Retour en haut',
         darkModeSwitchLabel: 'Thème',
         langMenuLabel: 'Changer de langue',
         nav: [
-          { text: 'Comprendre', link: '/fr/understand/example' },
-          { text: 'Dialoguer', link: '/fr/talk/choosing' },
-          { text: 'Étendre', link: '/fr/extend/driver' },
-          { text: 'Exploiter', link: '/fr/run/testing' },
+          { text: 'Appels', link: '/fr/talk/calls' },
+          { text: 'Événements', link: '/fr/talk/events' },
+          { text: 'Copies', link: '/fr/talk/copies' },
           { text: 'Référence', link: '/fr/reference/configuration' },
         ],
         sidebar: [
           {
-            text: '1. Comprendre',
+            text: 'Démarrer',
             items: [
-              { text: 'Laravel Archipelago', link: '/fr/' },
-              { text: 'Le projet d’exemple', link: '/fr/understand/example' },
-              { text: 'Brancher un service', link: '/fr/understand/service' },
-              { text: 'Les mots employés', link: '/fr/understand/words' },
+              { text: 'Introduction', link: '/fr/getting-started/introduction' },
+              { text: 'Installation', link: '/fr/getting-started/installation' },
+              { text: 'Configuration', link: '/fr/getting-started/configuration' },
             ],
           },
           {
-            text: '2. Faire parler les services',
+            text: 'Concepts',
             items: [
-              { text: 'Appel, événement ou copie ?', link: '/fr/talk/choosing' },
-              { text: 'Ce que les services partagent', link: '/fr/talk/common' },
-              { text: 'Appeler un autre service', link: '/fr/talk/calls' },
-              { text: 'Publier et traiter des événements', link: '/fr/talk/events' },
-              { text: 'Garder une copie des données d’un autre service', link: '/fr/talk/copies' },
-              { text: 'Programmes dans d’autres langages', link: '/fr/talk/other-languages' },
+              { text: 'Appels', link: '/fr/talk/calls' },
+              { text: 'Événements', link: '/fr/talk/events' },
+              { text: 'Copies', link: '/fr/talk/copies' },
+              { text: 'Pilotes', link: '/fr/extend/driver' },
             ],
           },
           {
-            text: '3. Étendre',
-            items: [{ text: 'Écrire un pilote', link: '/fr/extend/driver' }],
-          },
-          {
-            text: '4. Exploiter',
+            text: 'Cas d’usage',
             items: [
-              { text: 'Tester un service', link: '/fr/run/testing' },
-              { text: 'Déployer un service', link: '/fr/run/deploying' },
-              { text: 'Exploiter le flux d’événements', link: '/fr/run/streams' },
+              { text: 'Authentifier à l’entrée', link: '/fr/use-cases/authentication' },
+              { text: 'Contrôler l’accès par rôle', link: '/fr/use-cases/access-control' },
+              { text: 'Accueillir un nouvel inscrit', link: '/fr/use-cases/welcome' },
             ],
           },
           {
-            text: '5. Référence',
+            text: 'Référence',
             items: [
               { text: 'Configuration', link: '/fr/reference/configuration' },
               { text: 'Appels en HTTP', link: '/fr/reference/rpc-http' },
@@ -82,49 +78,41 @@ export default defineConfig({
       link: '/en/',
       description: 'Laravel Rust applications as microservices: signed calls, reliable events, read-only copies.',
       themeConfig: {
-        outline: { level: [2, 3], label: 'On this page' },
+        outline: { level: [2, 4], label: 'On this page' },
         nav: [
-          { text: 'Understand', link: '/en/understand/example' },
-          { text: 'Talk', link: '/en/talk/choosing' },
-          { text: 'Extend', link: '/en/extend/driver' },
-          { text: 'Run', link: '/en/run/testing' },
+          { text: 'Calls', link: '/en/talk/calls' },
+          { text: 'Events', link: '/en/talk/events' },
+          { text: 'Copies', link: '/en/talk/copies' },
           { text: 'Reference', link: '/en/reference/configuration' },
         ],
         sidebar: [
           {
-            text: '1. Understand',
+            text: 'Getting started',
             items: [
-              { text: 'Laravel Archipelago', link: '/en/' },
-              { text: 'The example project', link: '/en/understand/example' },
-              { text: 'Connecting a service', link: '/en/understand/service' },
-              { text: 'The words used', link: '/en/understand/words' },
+              { text: 'Introduction', link: '/en/getting-started/introduction' },
+              { text: 'Installation', link: '/en/getting-started/installation' },
+              { text: 'Configuration', link: '/en/getting-started/configuration' },
             ],
           },
           {
-            text: '2. Making the services talk',
+            text: 'Concepts',
             items: [
-              { text: 'Call, event or copy?', link: '/en/talk/choosing' },
-              { text: 'What the services share', link: '/en/talk/common' },
-              { text: 'Calling another service', link: '/en/talk/calls' },
-              { text: 'Publishing and handling events', link: '/en/talk/events' },
-              { text: 'Keeping a copy of another service’s data', link: '/en/talk/copies' },
-              { text: 'Programs in other languages', link: '/en/talk/other-languages' },
+              { text: 'Calls', link: '/en/talk/calls' },
+              { text: 'Events', link: '/en/talk/events' },
+              { text: 'Copies', link: '/en/talk/copies' },
+              { text: 'Drivers', link: '/en/extend/driver' },
             ],
           },
           {
-            text: '3. Extend',
-            items: [{ text: 'Writing a driver', link: '/en/extend/driver' }],
-          },
-          {
-            text: '4. Run',
+            text: 'Use cases',
             items: [
-              { text: 'Testing a service', link: '/en/run/testing' },
-              { text: 'Deploying a service', link: '/en/run/deploying' },
-              { text: 'Running the event stream', link: '/en/run/streams' },
+              { text: 'Authenticating at the entrance', link: '/en/use-cases/authentication' },
+              { text: 'Controlling access by role', link: '/en/use-cases/access-control' },
+              { text: 'Welcoming a new user', link: '/en/use-cases/welcome' },
             ],
           },
           {
-            text: '5. Reference',
+            text: 'Reference',
             items: [
               { text: 'Configuration', link: '/en/reference/configuration' },
               { text: 'Calls over HTTP', link: '/en/reference/rpc-http' },

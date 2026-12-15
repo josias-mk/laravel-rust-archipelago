@@ -21,17 +21,15 @@ In development, run them with `laravel <command>`; in production, with the servi
 | `stream:flush-failures` | erases the failures |
 | `stream:list-publications` | with `outbox`: lists the events not yet sent, and the process holding each one |
 | `stream:forget-publication <id>` | with `outbox`: gives up sending this event |
-| `stream:prune-consumptions [--days]` | with `inbox`: removes the rows handled or given up more than `EVENT_STREAM_CONSUMER_HANDLE_ONCE_TIME` (7 days) ago |
+| `stream:prune-consumptions` | with `inbox`: removes the rows handled or given up, up to `--until` when given |
 
 | Option | Commands |
 |---|---|
 | `--stream` | `consume`, `skip`, `monitor`, `replay`, `prune`, `clear`, `export`, `import`, and the four failure commands: `default` when missing |
-| `--days` | `prune-consumptions` (`EVENT_STREAM_CONSUMER_HANDLE_ONCE_TIME` by default) |
 | `--event` | `retry-failures`: only the failures of the events with this name |
 | `--handler` | `retry-failures`, `forget-failure`: only the failures of this handler |
-| `--hours` | `flush-failures`: only the failures older than so many hours; `prune`: removes up to so many hours before the run, without `--until` |
 | `--since` | `replay`, `export`, `import` |
-| `--until` | `replay`, `skip`, `prune`, `export`, `import` |
+| `--until` | `replay`, `skip`, `prune`, `export`, `import`, `flush-failures`, `prune-consumptions` |
 | `--where` | `replay`, `export`, `import` |
 | `--emitter` | `export`, `import` |
 | `--acknowledged` | `export`: only what everyone confirmed; with `--until`, the older of the two limits |
@@ -39,15 +37,18 @@ In development, run them with `laravel <command>`; in production, with the servi
 | `--services` | `prune`, `export --prune`: services that read the stream; nothing is removed as long as one of them has never read it |
 | `--force` | `clear`: without a confirmation in production |
 
-`--since` and `--until` take a date in UTC (`"2026-12-02 09:00"`), like Laravel Rust's clock, or a
-stream entry identifier (`1733130000000-0`): the identifier targets a precise event.
+`--since` and `--until` take a date in UTC (`"2026-12-02 09:00"`), like Laravel Rust's clock, a
+duration counted back from the run (`7d`, `48h`, `30m`), or a stream entry identifier
+(`1733130000000-0`): the identifier targets a precise event. A task scheduled with `--until=7d` reads
+the date again on each run. `flush-failures` and `prune-consumptions` don't read the stream: they
+refuse an entry identifier.
 
 The commands marked "with `outbox`" come from the `laravel-archipelago-stream-publisher-outbox`
 library, those marked "with `inbox`" from `laravel-archipelago-stream-consumer-inbox`.
 
 ### Resuming an interrupted send
 
-With `outbox`, the signup action keeps Ada's event in its database before sending. If the sending
+With `outbox`, the action that emits an event keeps it in the service's database before sending. If the sending
 process stops, `stream:publish` can resume this publication. The command waits for the previous
 process's reservation to expire before resuming the send: two processes must not send the same
 publication at the same time. Leave `stream:publish` running to resume later interruptions too.
@@ -64,11 +65,13 @@ functions that handle an event. `stream:retry-failures <id>` puts these handling
 `--handler` lets you choose a single function. The command prepares the retry, then `stream:consume`
 runs the functions concerned.
 
-```text
-retry command                 failure storage            stream:consume
-        |-- puts back to waiting ---->|                        |
-        |                             |<-- reads the retries --|
-        |                             |                        |-- runs the failed functions
+```
+stream:retry-failures            failure storage             stream:consume
+        │                               │                           │
+        │  puts back to waiting ───────►│                           │
+        │                               │◄──── reads the retries ───┤
+        │                               │                           │  runs the failed
+        │                               │                           │  functions
 ```
 
 Leave `stream:consume` running to run the retries the command prepared. A handling put back to waiting
@@ -86,7 +89,7 @@ called the consumer. This choice also decides where failures are stored:
   concerned again.
 
 The failure commands, `stream:monitor` and `stream:replay` concern the service whose binary you run.
-The [path of a failed handling](/en/run/streams#with-defer) shows the calls between the command, the
+The [path of a failed handling](/en/talk/events#with-defer) shows the calls between the command, the
 consumer and the transport.
 
 ## Calls

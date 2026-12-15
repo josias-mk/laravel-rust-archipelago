@@ -26,11 +26,6 @@ time with the operation's name followed by `_SIZE` (`PULL_SIZE`, `READ_SIZE`, `P
 | `RPC_TIMEOUT` | 2 s | longest wait for an answer |
 | `RPC_BREAKER_FAILURE_COUNT` | 5 | failures in a row before a service is put aside |
 | `RPC_BREAKER_OPEN_TIME` | 10 s | how long it is put aside |
-| `RPC_RETRY_GUARD_TIME` | 60 s | how long `RetryGuard` remembers identifiers |
-
-`RetryGuard` refuses the calls whose identifier was already accepted. With the HTTP transport, the
-remembering duration must cover at least twice `RPC_HTTP_SIGNATURE_TTL`, the signature validity
-setting. A shorter duration stops the application from starting.
 
 ### Distributed cache (`distributed-cache` feature)
 
@@ -53,8 +48,8 @@ that connection (`archipelago::config::DistributedStore`).
 | `EVENT_STREAM_CONSUMER_TAKEOVER_TIME` | 60 s | delay before another process takes over what a stopped process held |
 | `EVENT_STREAM_CONSUMER_HEARTBEAT_TIME` | 20 s | interval for renewing or checking reservations |
 | `EVENT_STREAM_CONSUMER_SINGLE_ACTIVE` | `false` | only one process of the service reads at a time |
-| `EVENT_STREAM_CONSUMER_START` | `all` | where the service starts reading, at its first `stream:consume` only: `all` at the oldest event the stream keeps, `new` at the events written afterwards; a stream declared with `.start(…)` replaces it |
-| `EVENT_STREAM_CONSUMER_HANDLE_ONCE_TIME` | 7 days | how long `HandleOnce` successes and handled inbox rows are kept |
+| `EVENT_STREAM_CONSUMER_START` | `all` | where the service starts reading, at its first `stream:consume` only: `all` at the oldest event the stream keeps, `new` at the events written afterwards; a stream declared with `.start(…)` replaces it; `stream:consume` refuses a start its driver can't honour |
+| `EVENT_STREAM_CONSUMER_HANDLED_KEEP_TIME` | 7 days | how long `HandleOnce` remembers that a handler handled an event |
 | `EVENT_STREAM_CONSUMER_ON_FAILURE` | `block` | course when a handler has used up its tries: `block`, `skip` or `defer` |
 | `EVENT_STREAM_CONSUMER_BACKOFF_TIMES` | `2,4,8,16,32,60` | seconds to wait before each new try of a handler, and after each stream reading error; the last one repeats |
 | `EVENT_STREAM_CONSUMER_DRIVER` | `direct` | direct receiving or receiving with `inbox` storage |
@@ -99,7 +94,7 @@ most after twice this duration without renewal.
   (`#[stream_handler(tries = 3, backoff = [10.seconds(), 1.minutes()], on_failure = defer)]`), a stream
   with its declaration (`Stream::driver("redis").tries(3)…`, below); the consumer takes the handler's,
   otherwise the stream's, otherwise these settings. A value other than `block`, `skip` or `defer` stops
-  the service from starting. [A failing handler](/en/run/streams#a-failing-handler) details the three.
+  the service from starting. [A failing handler](/en/talk/events#a-failing-handler) details the three.
 - **The waits**: with `2,4,8`, the handler is tried again 2 s after the first failure, 4 s after the
   second, then every 8 s. With `block`, the tries don't stop, and `stream:skip` unblocks the service;
   with `skip` and `defer`, they stop after `tries` (1 by default). An unreadable value stops the service
