@@ -2,10 +2,10 @@
 
 ```toml
 [dependencies]
-laravel-archipelago = { version = "0.4", features = ["database", "distributed-cache"] }
-laravel-archipelago-rpc-http = "0.4"
-laravel-archipelago-stream-transport-redis = "0.4"
-laravel-archipelago-stream-publisher-outbox = "0.4"
+laravel-archipelago = { version = "0.5", features = ["database", "distributed-cache"] }
+laravel-archipelago-rpc-http = "0.5"
+laravel-archipelago-stream-transport-redis = "0.5"
+laravel-archipelago-stream-publisher-outbox = "0.5"
 ```
 
 | Bibliothèque | Contenu |

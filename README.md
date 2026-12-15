@@ -197,8 +197,8 @@ A gateway that only calls `iam` needs no database driver:
 ```toml
 [dependencies]
 laravel-rust = { version = "0.1.5", default-features = false }
-laravel-archipelago = "0.4"
-laravel-archipelago-rpc-http = "0.4"
+laravel-archipelago = "0.5"
+laravel-archipelago-rpc-http = "0.5"
 ```
 
 The gateway only calls `iam`; it does not publish or consume events. Set
@@ -211,9 +211,9 @@ database driver. The outbox and inbox crates enable the core's feature themselve
 ```toml
 [dependencies]
 laravel-rust = { version = "0.1.5", default-features = false, features = ["database-postgres", "redis"] }
-laravel-archipelago = { version = "0.4", features = ["database"] }
-laravel-archipelago-stream-transport-redis = "0.4"
-laravel-archipelago-stream-publisher-outbox = "0.4"
+laravel-archipelago = { version = "0.5", features = ["database"] }
+laravel-archipelago-stream-transport-redis = "0.5"
+laravel-archipelago-stream-publisher-outbox = "0.5"
 ```
 
 Then [register the providers and configure the service](docs/en/getting-started/installation.md): its name, the address of

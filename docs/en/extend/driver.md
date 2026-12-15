@@ -498,7 +498,7 @@ name = "archipelago_rpc_nats"
 
 [dependencies]
 laravel-rust = { version = "0.1", default-features = false }
-laravel-archipelago = "0.4"
+laravel-archipelago = "0.5"
 async-nats = "0.53"
 futures = "0.3"
 serde = { version = "1", features = ["derive"] }
@@ -662,7 +662,7 @@ name = "archipelago_stream_transport_nats"
 
 [dependencies]
 laravel-rust = { version = "0.1", default-features = false }
-laravel-archipelago = "0.4"
+laravel-archipelago = "0.5"
 async-nats = "0.53"
 futures = "0.3"
 serde_json = "1"

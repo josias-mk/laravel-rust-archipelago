@@ -5,7 +5,7 @@ auquel il répond. Il s'enregistre sous le nom `http`. Un autre système se bran
 pilote : voir [écrire un pilote](/fr/extend/driver).
 
 ```toml
-laravel-archipelago-rpc-http = "0.4"
+laravel-archipelago-rpc-http = "0.5"
 ```
 
 ## Réglages
