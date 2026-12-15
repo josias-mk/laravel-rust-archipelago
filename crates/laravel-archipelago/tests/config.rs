@@ -53,7 +53,7 @@ fn an_unset_variable_takes_the_documented_default() {
     assert!(!archipelago.consumer_single_active);
     assert_eq!(archipelago.consumer_start, Start::All);
     assert_eq!(
-        Duration::from(archipelago.consumer_handle_once_time),
+        Duration::from(archipelago.consumer_handled_keep_time),
         Duration::from_secs(7 * 24 * 3600)
     );
     assert_eq!(archipelago.consumer_on_failure, OnHandleFailure::Block);

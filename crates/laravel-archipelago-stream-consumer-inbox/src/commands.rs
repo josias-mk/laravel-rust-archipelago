@@ -1,26 +1,22 @@
-use std::time::Duration;
-
-use laravel::config::Section;
 use laravel::console::{Console, command};
 use laravel::db::{self, col};
-use archipelago::config::Archipelago;
+use archipelago::__private::moment_only;
 
 use crate::inbox::{INBOX, Status};
 
-/// Delete the inbox rows handled or skipped longer ago than EVENT_STREAM_CONSUMER_HANDLE_ONCE_TIME.
+/// Delete the inbox rows handled or skipped, up to `--until` when given.
 #[command("stream:prune-consumptions")]
 pub async fn stream_prune_consumptions(
-    /// Keep the rows handled within this many days instead.
+    /// Only the rows handled before this date, or this duration back from now such as 7d.
     #[arg(long)]
-    days: Option<u32>,
-    archipelago: Section<Archipelago>,
+    until: Option<String>,
     console: &mut Console,
 ) -> laravel::Result<()> {
-    // past it, an event received again would be handled again
-    let kept = days.map_or(Duration::from(archipelago.consumer_handle_once_time), |days| {
-        Duration::from_secs(u64::from(days) * 24 * 3600)
-    });
-    let before = laravel::now().timestamp().checked_sub(kept)?;
+    // an event received again after its row is gone is handled again
+    let before = match until {
+        Some(until) => moment_only("until", &until)?,
+        None => laravel::now().timestamp(),
+    };
     let deleted = db::table(INBOX)
         .filter(col("status").is_in([Status::Handled, Status::Skipped]) & col("handled_at").lt(before))
         .delete()

@@ -11,7 +11,7 @@ impl StreamInterceptor for HandleOnce {
         let (service, kept_for) = {
             let config = laravel::config();
             let archipelago = config.section::<Archipelago>();
-            (archipelago.name.clone(), Duration::from(archipelago.consumer_handle_once_time))
+            (archipelago.name.clone(), Duration::from(archipelago.consumer_handled_keep_time))
         };
         let transport = handling::transport(&envelope.stream).await?;
         if transport.was_handled(&service, envelope, handler).await? {

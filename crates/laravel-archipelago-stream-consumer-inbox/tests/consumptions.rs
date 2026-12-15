@@ -344,16 +344,28 @@ async fn a_handler_given_up_with_skip_is_skipped_not_failed(app: Application) ->
 }
 
 #[laravel::test(app = notifications)]
-async fn prune_consumptions_deletes_old_handled_rows_only(app: Application) -> laravel::Result<()> {
+async fn prune_consumptions_deletes_handled_rows_up_to_until(app: Application) -> laravel::Result<()> {
     migrated(&app).await?;
     UserInvited { user_id: 42 }.emit().await?;
     consume(&app).await;
     left_by_a_dead_process(7, laravel::now().timestamp()).await?;
 
-    app.command("stream:prune-consumptions --days=0")
+    // Ada's welcome was handled just now: a week back keeps her row
+    app.command("stream:prune-consumptions --until=7d")
+        .await
+        .assert_successful()
+        .assert_error_output_contains("0 handled consumptions deleted");
+    assert_eq!(statuses().await?, ["handled", "pending"]);
+
+    app.command("stream:prune-consumptions --until=yesterday-ish")
+        .await
+        .assert_failed()
+        .assert_error_output_contains("is neither a date");
+
+    // without --until every handled row goes; the pending one stays
+    app.command("stream:prune-consumptions")
         .await
         .assert_successful();
-
     assert_eq!(statuses().await?, ["pending"]);
 
     Ok(())

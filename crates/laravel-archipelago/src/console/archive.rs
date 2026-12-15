@@ -5,7 +5,6 @@ use laravel::config::Section;
 use laravel::console::{Console, command};
 use laravel::storage::{self, Bytes, Disk};
 use laravel::stream::{BoxStream, TryStreamExt};
-use laravel::time::Timestamp;
 
 use crate::Archipelago;
 use crate::console::skip::position;
@@ -118,10 +117,10 @@ pub async fn stream_replay(
     /// The stream, `default` when left out.
     #[arg(long)]
     stream: Option<String>,
-    /// From this date, such as "2026-12-02 09:00", or this entry of the stream.
+    /// From this date, such as "2026-12-02 09:00", this duration back from now such as 7d, or this entry of the stream.
     #[arg(long)]
     since: Option<String>,
-    /// Up to this date, or this entry of the stream.
+    /// Up to this date, this duration back from now such as 7d, or this entry of the stream.
     #[arg(long)]
     until: Option<String>,
     /// Only the events with this name, as in `name=iam.user.registered`.
@@ -162,26 +161,18 @@ pub async fn stream_prune(
     /// The stream, `default` when left out.
     #[arg(long)]
     stream: Option<String>,
-    /// Up to this date, or this entry of the stream.
+    /// Up to this date, this duration back from now such as 7d, or this entry of the stream.
     #[arg(long)]
     until: Option<String>,
-    /// Up to this many hours ago, as `--until` for a schedule: the date is read when the command runs.
-    #[arg(long)]
-    hours: Option<u32>,
     /// The services that read the stream, such as `analytics,notifications`: nothing goes while one never read it.
     #[arg(long, value_delimiter = ',')]
     services: Vec<String>,
     console: &mut Console,
 ) -> laravel::Result<u8> {
     let stream = stream.unwrap_or_else(|| "default".to_owned());
-    let until = match (until, hours) {
-        (Some(_), Some(_)) => return Err(laravel::Error::msg("`--until` and `--hours` can't be given together")),
-        (Some(until), None) => position(&until)?,
-        (None, Some(hours)) => {
-            let at = laravel::now().timestamp().as_millisecond() - i64::from(hours) * 3_600_000;
-            Position::At(Timestamp::from_millisecond(at)?)
-        }
-        (None, None) => Position::At(laravel::now().timestamp()),
+    let until = match until {
+        Some(until) => position(&until)?,
+        None => Position::At(laravel::now().timestamp()),
     };
     let transport = handling::transport(&stream).await?;
     let unread = unread(&transport, &stream, &services).await?;
@@ -234,10 +225,10 @@ pub async fn stream_export(
     /// The stream, `default` when left out.
     #[arg(long)]
     stream: Option<String>,
-    /// From this date, or this entry of the stream.
+    /// From this date, this duration back from now such as 7d, or this entry of the stream.
     #[arg(long)]
     since: Option<String>,
-    /// Up to this date, or this entry of the stream.
+    /// Up to this date, this duration back from now such as 7d, or this entry of the stream.
     #[arg(long)]
     until: Option<String>,
     /// Only the events with this name, as in `name=iam.user.registered`.
@@ -310,10 +301,10 @@ pub async fn stream_export(
 pub async fn stream_import(
     /// The archive's path on the disk, such as `events.jsonl`.
     path: String,
-    /// From this date.
+    /// From this date, or this duration back from now such as 7d.
     #[arg(long)]
     since: Option<String>,
-    /// Up to this date.
+    /// Up to this date, or this duration back from now such as 7d.
     #[arg(long)]
     until: Option<String>,
     /// Only the events with this name, as in `name=iam.user.registered`.

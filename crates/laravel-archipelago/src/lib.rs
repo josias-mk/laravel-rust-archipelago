@@ -23,6 +23,7 @@ pub mod __private {
     pub use laravel::time::{ExactDuration, ToSpan};
     pub use serde_json;
 
+    pub use crate::console::skip::moment_only;
     pub use crate::propagation::continue_trace;
     pub use crate::wait::pause;
 

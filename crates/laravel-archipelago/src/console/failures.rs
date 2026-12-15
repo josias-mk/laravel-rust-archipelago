@@ -2,6 +2,7 @@ use laravel::config::Section;
 use laravel::console::{Console, command};
 
 use crate::Archipelago;
+use crate::console::skip::moment_only;
 use crate::stream::Failure;
 use crate::stream::handlers;
 use crate::stream::streams::Streams;
@@ -115,9 +116,9 @@ pub async fn stream_forget_failure(
 /// Delete the failed events.
 #[command("stream:flush-failures")]
 pub async fn stream_flush_failures(
-    /// Only the failures whose last failure is older than this many hours.
-    #[arg(long, value_name = "HOURS")]
-    hours: Option<u32>,
+    /// Only the failures whose last failure came before this date, or this duration back from now such as 7d.
+    #[arg(long)]
+    until: Option<String>,
     /// The stream, `default` when left out.
     #[arg(long)]
     stream: Option<String>,
@@ -125,9 +126,9 @@ pub async fn stream_flush_failures(
 ) -> laravel::Result<()> {
     let stream = stream.unwrap_or_else(|| "default".to_owned());
     let consumer = laravel::resolve::<Streams>().await?.consumer().await?.clone();
-    let before = hours.map(|hours| laravel::now().timestamp().as_millisecond() - i64::from(hours) * 3_600_000);
+    let before = until.map(|until| moment_only("until", &until)).transpose()?;
     let mut failures = consumer.failed(&stream).await?;
-    failures.retain(|failure| before.is_none_or(|before| failure.last_failed_at.as_millisecond() < before));
+    failures.retain(|failure| before.is_none_or(|before| failure.last_failed_at < before));
 
     match consumer.forget(&failures).await? {
         0 => console.info("No failed events found."),

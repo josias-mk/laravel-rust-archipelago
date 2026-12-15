@@ -38,9 +38,9 @@ pub struct Archipelago {
     pub consumer_single_active: bool,
     #[env("EVENT_STREAM_CONSUMER_START", default = Start::All)]
     pub consumer_start: Start,
-    // how long an event already handled, received again, isn't handled again: 7 days
-    #[env("EVENT_STREAM_CONSUMER_HANDLE_ONCE_TIME", seconds, default = 604_800)]
-    pub consumer_handle_once_time: ExactDuration,
+    // how long HandleOnce remembers a handled event, so that it isn't handled again: 7 days
+    #[env("EVENT_STREAM_CONSUMER_HANDLED_KEEP_TIME", seconds, default = 604_800)]
+    pub consumer_handled_keep_time: ExactDuration,
     #[env("EVENT_STREAM_CONSUMER_ON_FAILURE", default = OnHandleFailure::Block)]
     pub consumer_on_failure: OnHandleFailure,
     #[env("EVENT_STREAM_CONSUMER_BACKOFF_TIMES", default = Backoff::default())]

@@ -680,9 +680,13 @@ async fn forget_and_flush_delete_notes(app: Application) -> laravel::Result<()> 
         .await
         .assert_exit_code(1);
 
-    app.command("stream:flush-failures --hours=1")
+    app.command("stream:flush-failures --until=1h")
         .await
         .assert_error_output_contains("No failed events found.");
+    app.command("stream:flush-failures --until=1733130000000-0")
+        .await
+        .assert_failed()
+        .assert_error_output_contains("is neither a date");
     app.command("stream:flush-failures")
         .await
         .assert_error_output_contains("1 failed event deleted.");
@@ -913,15 +917,11 @@ async fn prune_stops_at_until(app: Application) -> laravel::Result<()> {
     UserRegistered { user_id: 7 }.emit().await?;
     consume(&app).await;
 
-    // what the schedule of run/streams.md gives: a week is kept, so nothing sent just now goes
-    app.command("stream:prune --hours=168")
+    // what the schedule of the events page gives: a week is kept, so nothing sent just now goes
+    app.command("stream:prune --until=7d")
         .await
         .assert_successful()
         .assert_error_output_contains("0 events pruned");
-    app.command("stream:prune --hours=168 --until=1")
-        .await
-        .assert_failed()
-        .assert_error_output_contains("can't be given together");
     app.command("stream:prune --until=1")
         .await
         .assert_successful()
