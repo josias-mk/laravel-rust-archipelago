@@ -56,10 +56,7 @@ pub async fn grants(message: Grants) -> laravel::Result<Option<Vec<String>>> {
 ```
 
 An interceptor adds a check or modifies an outgoing call. The empty list adds no interceptor to this answer;
-globally installed interceptors still run. In the example application, `iam` installs `RetryGuard` for all its
-answers. `RetryGuard` remembers call identifiers in Laravel
-Rust's cache and refuses an identifier already received. With multiple instances of `iam`, set `CACHE_STORE=redis`
-or `CACHE_STORE=database` so every instance checks the same cache.
+globally installed interceptors still run.
 
 ## An event
 

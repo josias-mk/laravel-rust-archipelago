@@ -1,8 +1,7 @@
 use common::foundation::FoundationServiceProvider;
 use laravel::Application;
 use laravel::foundation::ApplicationBuilder;
-use archipelago::rpc::RetryGuard;
-use archipelago::{ArchipelagoServiceProvider, WithInterceptors};
+use archipelago::ArchipelagoServiceProvider;
 use archipelago_rpc_http::RpcHttpServiceProvider;
 use archipelago_stream_publisher_outbox::OutboxPublisherServiceProvider;
 use archipelago_stream_transport_redis::RedisStreamServiceProvider;
@@ -20,11 +19,6 @@ pub fn configure() -> ApplicationBuilder {
             providers.add(RedisStreamServiceProvider);
             providers.add(OutboxPublisherServiceProvider);
             providers.add(FoundationServiceProvider);
-        })
-        .with_interceptors(|interceptors| {
-            interceptors.rpc(|rpc| {
-                rpc.append(RetryGuard);
-            });
         })
         .with_routing(|routing, _| {
             routing.api(routes::api::routes).health("/up");

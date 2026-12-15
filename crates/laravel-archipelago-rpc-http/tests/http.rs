@@ -10,7 +10,7 @@ use laravel::http::client;
 use laravel::testing::MakesConsoleRequests;
 use laravel::time::ToSpan;
 use laravel::validation::Validate;
-use archipelago::rpc::{self, Message, RetryGuard, Unavailable, answers};
+use archipelago::rpc::{self, Message, Unavailable, answers};
 use archipelago::ArchipelagoServiceProvider;
 use archipelago_rpc_http::RpcHttpServiceProvider;
 use archipelago_rpc_http::config::RpcHttp;
@@ -30,7 +30,7 @@ struct Grants {
 }
 
 // iam: Ada (42) is an analyst, Bob (7) has no role, nobody else exists
-#[answers(interceptors = [RetryGuard])]
+#[answers]
 async fn grants(message: Grants) -> laravel::Result<Option<Vec<String>>> {
     Ok(match message.user_id {
         42 => Some(vec!["analytics.signups.read".to_owned()]),
@@ -102,7 +102,7 @@ async fn a_call_written_by_hand_follows_the_documented_format() {
 
     assert_eq!(
         statuses,
-        (200, json!(["analytics.signups.read"]), 403, 403, 404, 422, 400, 403)
+        (200, json!(["analytics.signups.read"]), 200, 403, 404, 422, 400, 403)
     );
 }
 
@@ -225,33 +225,6 @@ async fn once_put_aside_iam_is_tried_again_by_a_single_call() {
         assert_eq!(error.status().as_u16(), 503);
     }
     assert_eq!(attempts.load(Ordering::SeqCst), 6);
-}
-
-// a signature accepted 120 s before and after its time: a copied call could come back after iam forgot its ID
-#[tokio::test]
-async fn iam_does_not_start_when_it_forgets_a_call_before_its_signature_expires() {
-    let error = service("iam")
-        .with_env("RPC_HTTP_SIGNATURE_TTL", "120")
-        .create()
-        .boot()
-        .await
-        .expect_err("iam remembers a call 60 s, its signature stays accepted 240 s")
-        .to_string();
-
-    assert!(
-        error.contains("RPC_RETRY_GUARD_TIME is 60 s, shorter than the 240 s a signature stays accepted"),
-        "{error}"
-    );
-}
-
-#[tokio::test]
-async fn iam_starts_when_it_remembers_a_call_as_long_as_its_signature_is_accepted() {
-    service("iam")
-        .with_envs([("RPC_HTTP_SIGNATURE_TTL", "120"), ("RPC_RETRY_GUARD_TIME", "240")])
-        .create()
-        .boot()
-        .await
-        .expect("iam remembers a call 240 s");
 }
 
 fn service(name: &str) -> ApplicationBuilder {

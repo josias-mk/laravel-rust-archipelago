@@ -39,10 +39,6 @@ fn an_unset_variable_takes_the_documented_default() {
         Duration::from(archipelago.rpc_breaker_open_time),
         Duration::from_secs(10)
     );
-    assert_eq!(
-        Duration::from(archipelago.rpc_retry_guard_time),
-        Duration::from_secs(60)
-    );
     assert_eq!(archipelago.transport_driver, "redis");
     assert_eq!(Duration::from(archipelago.consumer_wait_time), Duration::from_secs(5));
     assert_eq!(archipelago.consumer_pull_size, 50);

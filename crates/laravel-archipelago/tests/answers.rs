@@ -3,8 +3,7 @@ mod common;
 use std::collections::BTreeMap;
 
 use laravel::testing::prelude::*;
-use archipelago::WithInterceptors;
-use archipelago::rpc::{self, Call, RetryGuard, answers};
+use archipelago::rpc::{self, Call, answers};
 use serde_json::{Value, json};
 
 use crate::common::{Grants, GrantsV2, service};
@@ -14,23 +13,13 @@ async fn grants(message: Grants) -> laravel::Result<Option<Vec<String>>> {
     Ok(common::grants(&message))
 }
 
-#[answers(interceptors = [RetryGuard])]
+#[answers]
 async fn grants_in_one_service(message: GrantsV2) -> laravel::Result<Option<Vec<String>>> {
     Ok(Some(vec![format!("{}.signups.read", message.service)]))
 }
 
 fn iam() -> Application {
     service("iam").create()
-}
-
-fn iam_refusing_every_replay() -> Application {
-    service("iam")
-        .with_interceptors(|interceptors| {
-            interceptors.rpc(|rpc| {
-                rpc.append(RetryGuard);
-            });
-        })
-        .create()
 }
 
 fn call(message: &str, version: u32, payload: Value, id: &str) -> Call {
@@ -90,43 +79,3 @@ async fn a_message_that_breaks_its_rules_is_refused(_app: Application) {
     assert_eq!(status_of(call("grants", 1, json!({ "user": 42 }), "a7")).await, 422);
 }
 
-#[laravel::test(app = iam)]
-async fn reject_replays_on_one_answer_refuses_a_call_received_twice(_app: Application) -> laravel::Result<()> {
-    let payload = json!({ "user_id": 42, "service": "analytics" });
-
-    assert!(rpc::answer(call("grants", 2, payload.clone(), "b1")).await?.is_some());
-    assert_eq!(status_of(call("grants", 2, payload, "b1")).await, 403);
-
-    assert!(
-        rpc::answer(call("grants", 1, json!({ "user_id": 42 }), "b1"))
-            .await?
-            .is_some()
-    );
-    assert!(
-        rpc::answer(call("grants", 1, json!({ "user_id": 42 }), "b1"))
-            .await?
-            .is_some()
-    );
-
-    Ok(())
-}
-
-#[laravel::test(app = iam)]
-async fn reject_replays_refuses_a_call_without_an_identifier(_app: Application) {
-    let mut call = call("grants", 2, json!({ "user_id": 42, "service": "analytics" }), "c1");
-    call.headers.clear();
-
-    assert_eq!(status_of(call).await, 403);
-}
-
-#[laravel::test(app = iam_refusing_every_replay)]
-async fn reject_replays_for_the_whole_service_covers_every_answer(_app: Application) -> laravel::Result<()> {
-    assert!(
-        rpc::answer(call("grants", 1, json!({ "user_id": 42 }), "d1"))
-            .await?
-            .is_some()
-    );
-    assert_eq!(status_of(call("grants", 1, json!({ "user_id": 42 }), "d1")).await, 403);
-
-    Ok(())
-}

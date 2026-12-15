@@ -16,24 +16,6 @@ impl ServiceProvider for RpcHttpServiceProvider {
     fn register(&self, app: &mut Registrar) {
         app.discover(env!("CARGO_CRATE_NAME"));
     }
-
-    // a signature stays accepted RPC_HTTP_SIGNATURE_TTL before and after its time: RetryGuard must remember a
-    // call's ID at least that long, or a copied call goes through again
-    async fn boot(&self, app: &Container) -> laravel::Result<()> {
-        let config = app.config();
-        let accepted = std::time::Duration::from(config.section::<RpcHttp>().signature_ttl) * 2;
-        let remembered = std::time::Duration::from(config.section::<Archipelago>().rpc_retry_guard_time);
-        if remembered < accepted {
-            return Err(laravel::Error::msg(format!(
-                "RPC_RETRY_GUARD_TIME is {} s, shorter than the {} s a signature stays accepted (twice \
-                 RPC_HTTP_SIGNATURE_TTL): a copied call would go through again",
-                remembered.as_secs(),
-                accepted.as_secs()
-            )));
-        }
-
-        Ok(())
-    }
 }
 
 // a service has `http` once it registered this provider, which sets the RpcHttp section
