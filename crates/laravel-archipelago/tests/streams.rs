@@ -525,6 +525,22 @@ async fn a_driver_that_cant_keep_a_single_reader_refuses_to_read(app: Applicatio
         .assert_error_output_contains("can't keep a single reader");
 }
 
+fn analytics_starting_at_new_on_memory() -> Application {
+    service("analytics")
+        .with_envs([("EVENT_STREAM_CONSUMER_START", "new")])
+        .create()
+}
+
+// the memory driver hands every event it keeps: it can't start a new reader at the new ones
+#[laravel::test(app = analytics_starting_at_new_on_memory)]
+async fn a_driver_that_cant_start_at_new_events_refuses_to_read(app: Application) {
+    app.command("stream:consume")
+        .sends_signal(Signal::Interrupt)
+        .await
+        .assert_failed()
+        .assert_error_output_contains("the default stream starts at `new`, but the `memory` stream driver only starts at: all");
+}
+
 #[laravel::test(app = analytics_skipping)]
 async fn with_skip_a_failing_registration_is_dropped(app: Application) -> laravel::Result<()> {
     let signups = laravel::resolve::<Signups>().await?;

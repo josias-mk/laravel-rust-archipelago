@@ -220,6 +220,11 @@ pub trait StreamTransport: Send + Sync + 'static {
         false
     }
 
+    // the starting points a driver honours for a new reader; `stream:consume` refuses the others
+    fn starts(&self) -> &'static [Start] {
+        &[Start::All]
+    }
+
     // the optional ones: without them, `stream:skip` fails and `stream:monitor` shows no lag
     fn skip_oldest(
         &self,

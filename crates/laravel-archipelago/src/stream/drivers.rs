@@ -12,7 +12,7 @@ use crate::stream::direct::Direct;
 use crate::stream::publishers::{AnyPublisher, Direct as DirectPublisher};
 use crate::stream::transports::{Discard, Memory};
 use crate::stream::{
-    Consumer, Envelope, Failure, Hold, Position, Published, Publisher, Pulled, Range, Reader, StreamStatus,
+    Consumer, Envelope, Failure, Hold, Position, Published, Publisher, Pulled, Range, Reader, Start, StreamStatus,
     StreamTransport,
 };
 
@@ -32,6 +32,8 @@ pub trait AnyStreamTransport: Send + Sync {
     fn leave<'a>(&'a self, reader: &'a Reader) -> BoxFuture<'a, laravel::Result<()>>;
 
     fn keeps_a_single_reader(&self) -> bool;
+
+    fn starts(&self) -> &'static [Start];
 
     fn skip_oldest<'a>(&'a self, service: &'a str, stream: &'a str)
     -> BoxFuture<'a, laravel::Result<Option<Envelope>>>;
@@ -102,6 +104,10 @@ impl<T: StreamTransport> AnyStreamTransport for T {
 
     fn keeps_a_single_reader(&self) -> bool {
         StreamTransport::keeps_a_single_reader(self)
+    }
+
+    fn starts(&self) -> &'static [Start] {
+        StreamTransport::starts(self)
     }
 
     fn skip_oldest<'a>(

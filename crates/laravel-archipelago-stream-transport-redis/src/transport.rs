@@ -739,6 +739,10 @@ impl StreamTransport for RedisStreamTransport {
         true
     }
 
+    fn starts(&self) -> &'static [Start] {
+        &[Start::All, Start::New]
+    }
+
     async fn skip_oldest(&self, service: &str, stream: &str) -> laravel::Result<Option<Envelope>> {
         let redis = self.redis()?;
         let key = self.config.key(stream);

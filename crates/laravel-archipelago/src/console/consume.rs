@@ -24,13 +24,22 @@ pub async fn stream_consume(
             archipelago.stream_driver(&stream)?
         )));
     }
+    let reader = Reader::new(shutdown, &archipelago, &stream);
+    if !transport.starts().contains(&reader.start()) {
+        let starts: Vec<String> = transport.starts().iter().map(ToString::to_string).collect();
+        return Err(laravel::Error::msg(format!(
+            "the {stream} stream starts at `{}`, but the `{}` stream driver only starts at: {}",
+            reader.start(),
+            archipelago.stream_driver(&stream)?,
+            starts.join(", ")
+        )));
+    }
 
     console.info(format!(
         "{} reads the {stream} stream from {}",
         archipelago.name,
         archipelago.stream_driver(&stream)?
     ));
-    let reader = Reader::new(shutdown, &archipelago, &stream);
 
     streams.consumer().await?.consume(&reader).await
 }

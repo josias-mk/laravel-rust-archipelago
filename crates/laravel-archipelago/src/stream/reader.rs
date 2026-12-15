@@ -1,3 +1,4 @@
+use std::fmt;
 use std::str::FromStr;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -44,6 +45,15 @@ impl FromStr for Start {
             "new" => Ok(Self::New),
             _ => Err(format!("`{value}` isn't one of: all, new")),
         }
+    }
+}
+
+impl fmt::Display for Start {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::All => "all",
+            Self::New => "new",
+        })
     }
 }
 
